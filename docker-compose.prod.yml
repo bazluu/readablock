@@ -40,17 +40,6 @@ services:
       - dokploy-network
     restart: unless-stopped
 
-  client:
-    build:
-      context: ./client
-      dockerfile: Dockerfile.prod
-    container_name: readablock_client
-    ports:
-      - "3001:3000"
-    networks:
-      - dokploy-network
-    restart: unless-stopped
-
   redis:
     image: redis:alpine
     container_name: readablock_cache

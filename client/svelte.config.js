@@ -1,13 +1,11 @@
-import adapter from '@sveltejs/adapter-node';
+import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 
 const config = {
 	preprocess: vitePreprocess(),
 	kit: {
 		adapter: adapter({
-			out: 'build',
-			precompress: true,
-			envPrefix: 'PUBLIC_'
+			fallback: 'index.html'
 		})
 	}
 };
