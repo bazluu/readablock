@@ -144,6 +144,7 @@
 
 			const response = await fetch(`${baseURL}/app/translate/`, {
 				method: 'POST',
+				credentials: 'include',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(requestBody)
 			});
