@@ -2,8 +2,11 @@ import secrets
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 MAILERSEND_API_URL = "https://api.mailersend.com/v1/email"
+
+EMAIL_PIN_TIMEOUT = 600  # seconds
 
 
 class MailerSendError(Exception):
@@ -50,3 +53,30 @@ def send_email(
 
 def generate_pin():
     return str(secrets.randbelow(900000) + 100000)
+
+
+def send_verification_pin(user) -> None:
+    """
+    Generate a 6-digit PIN, store it in the cache keyed by user id, and email
+    it to the user. verify_email_pin in app.api checks it on submission.
+    """
+    pin = generate_pin()
+    cache.set(f"email_pin:{user.id}", pin, timeout=EMAIL_PIN_TIMEOUT)
+
+    send_email(
+        subject="Your Readablock verification code",
+        to=[user.email],
+        text=f"Your Readablock verification code is {pin}. It expires in 10 minutes.",
+        html=(
+            "<p>Your Readablock verification code is:</p>"
+            f'<p style="font-size:28px;font-weight:bold;letter-spacing:6px;">{pin}</p>'
+            "<p>This code expires in 10 minutes.</p>"
+        ),
+    )
+
+
+def email_pin_matches(user_id: int, pin: str) -> bool:
+    stored = cache.get(f"email_pin:{user_id}")
+    return stored is not None and secrets.compare_digest(
+        stored.encode("utf-8"), pin.encode("utf-8")
+    )

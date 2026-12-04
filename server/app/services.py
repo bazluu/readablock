@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import date
 
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F
@@ -53,6 +54,17 @@ def convert_email_to_username(email: str, length: int = 6) -> str:
     username = email.split("@")[0] + "#" + random_string
 
     return username
+
+
+def requires_email_verification(user_id: int) -> bool:
+    """
+    Users must verify their email with a PIN after login or signup before
+    continuing. Superusers are exempt, like in billing.is_entitled.
+    """
+    if User.objects.filter(id=user_id, is_superuser=True).exists():
+        return False
+
+    return not UserMeta.objects.filter(user_id=user_id, email_verified=True).exists()
 
 
 def get_total_sentence_count(text: str) -> int:

@@ -65,3 +65,7 @@ class FeedbackSchema(Schema):
 
 class WordGoalSchema(Schema):
     word_goal: int
+
+
+class EmailPinSchema(Schema):
+    pin: str

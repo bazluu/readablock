@@ -18,11 +18,13 @@ from app import schema, services, selectors, models, constants
 from app.constants import CODE_TO_GOOGLE_TTS
 from billing import services as billing_services
 from core import models as core_models
+from core import services as core_services
 
 api = NinjaAPI()
 
 ALLOWED_EXTENSIONS = {".epub", ".kepub", ".txt"}
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
+MAX_PIN_ATTEMPTS = 5
 
 # epub and kepub are ZIP-based; python-magic reports them as application/zip or
 # application/epub+zip depending on the version and file structure.
@@ -43,36 +45,54 @@ def login(request, data: schema.LoginSchema):
     if auth_user.check_password(data.password):
         request.session["user_id"] = auth_user.id
 
-        return Response({"message": "Login successful"}, status=200)
+        if services.requires_email_verification(auth_user.id):
+            try:
+                core_services.send_verification_pin(auth_user)
+            except core_services.MailerSendError as error:
+                # The session is still valid, so the user can retry via the
+                # resend endpoint once MailerSend is reachable again.
+                print(f"Failed to send verification email: {error}")
+
+            return Response({"message": "Login successful", "email_verified": False}, status=200)
+
+        return Response({"message": "Login successful", "email_verified": True}, status=200)
 
     else:
         return Response({"message": "Invalid password"}, status=401)
 
 
-# @api.post("/signup/")
-# def signup(request, data: schema.SignupSchema):
-#     if User.objects.filter(email=data.email).exists():
-#         return Response({"message": "Unable to create account"}, status=500)
+@api.post("/signup/")
+def signup(request, data: schema.SignupSchema):
+    if User.objects.filter(email=data.email).exists():
+        return Response({"message": "Unable to create account"}, status=500)
 
-#     try:
-#         username = services.convert_email_to_username(data.email)
-#     except Exception as error:
-#         print(error)
-#         username = data.email
+    try:
+        username = services.convert_email_to_username(data.email)
+    except Exception as error:
+        print(error)
+        username = data.email
 
-#     try:
-#         auth_user = User(username=username, email=data.email)
-#         auth_user.set_password(data.password)
-#         auth_user.save()
+    try:
+        auth_user = User(username=username, email=data.email)
+        auth_user.set_password(data.password)
+        auth_user.save()
 
-#         core_models.UserMeta.objects.create(user=auth_user)
-#     except Exception as error:
-#         print(error)
-#         return Response({"message": "Unable to create account"}, status=500)
+        core_models.UserMeta.objects.create(user=auth_user)
+    except Exception as error:
+        print(error)
+        return Response({"message": "Unable to create account"}, status=500)
 
-#     request.session["user_id"] = auth_user.id
+    request.session["user_id"] = auth_user.id
 
-#     return Response({"message": "Login successful"}, status=200)
+    if services.requires_email_verification(auth_user.id):
+        try:
+            core_services.send_verification_pin(auth_user)
+        except core_services.MailerSendError as error:
+            print(f"Failed to send verification email: {error}")
+
+        return Response({"message": "Login successful", "email_verified": False}, status=200)
+
+    return Response({"message": "Login successful", "email_verified": True}, status=200)
 
 
 @api.post("/logout/")
@@ -93,12 +113,62 @@ def user(request):
                 "username": user.username,
                 "email": user.email,
                 "is_superuser": user.is_superuser,
+                "email_verified": core_models.UserMeta.objects.filter(
+                    user=user, email_verified=True
+                ).exists(),
             },
             status=200,
         )
 
     except (KeyError, User.DoesNotExist):
         return Response({"error": "Authentication required"}, status=401)
+
+
+@api.post("/verify-email/")
+def verify_email(request, data: schema.EmailPinSchema):
+    try:
+        user_id = request.session["user_id"]
+    except KeyError:
+        return Response({"error": "Authentication required"}, status=401)
+
+    attempts_key = f"email_pin_attempts:{user_id}"
+    if cache.get(attempts_key, 0) >= MAX_PIN_ATTEMPTS:
+        return Response(
+            {"error": "Too many attempts. Request a new code."}, status=429
+        )
+
+    if not core_services.email_pin_matches(user_id, data.pin):
+        # Bound guessing: after MAX_PIN_ATTEMPTS failures within the PIN's
+        # lifetime the code is effectively locked until a resend.
+        cache.set(attempts_key, cache.get(attempts_key, 0) + 1, timeout=core_services.EMAIL_PIN_TIMEOUT)
+        return Response({"error": "Invalid code"}, status=400)
+
+    cache.delete_many([f"email_pin:{user_id}", attempts_key])
+
+    meta, _ = core_models.UserMeta.objects.get_or_create(user_id=user_id)
+    meta.email_verified = True
+    meta.save()
+
+    return Response({"message": "Email verified", "email_verified": True}, status=200)
+
+
+@api.post("/resend-email-pin/")
+def resend_email_pin(request):
+    try:
+        user = User.objects.get(id=request.session["user_id"])
+    except (KeyError, User.DoesNotExist):
+        return Response({"error": "Authentication required"}, status=401)
+
+    if not services.requires_email_verification(user.id):
+        return Response({"error": "Email already verified"}, status=400)
+
+    try:
+        core_services.send_verification_pin(user)
+    except core_services.MailerSendError as error:
+        print(f"Failed to send verification email: {error}")
+        return Response({"error": "Could not send verification email"}, status=502)
+
+    return Response({"message": "Verification code sent"}, status=200)
 
 
 @api.post("/update-word-goal")
