@@ -29,6 +29,7 @@
 	let bookId = null;
 	let isLoading = true;
 	let error = null;
+	let pageContainer;
 
 	// Daily word goal progress
 	let wordsReadToday = 0;
@@ -270,6 +271,7 @@
 		translated = null; // Clear translation when changing sentences
 		closeWordDropdown();
 		await getSentences('next');
+		pageContainer?.scrollTo({ top: 0 });
 	};
 
 	const handlePreviousPage = async () => {
@@ -277,6 +279,7 @@
 		translated = null; // Clear translation when changing sentences
 		closeWordDropdown();
 		await getSentences('previous');
+		pageContainer?.scrollTo({ top: 0 });
 	};
 
 	const splitWords = (text) => {
@@ -337,7 +340,19 @@
 	}}
 />
 
-<div class="min-h-screen bg-base-100 text-base-content p-4">
+<svelte:head>
+	<style>
+		html,
+		body {
+			overflow: hidden;
+		}
+	</style>
+</svelte:head>
+
+<div
+	class="h-dvh overflow-y-auto bg-base-100 text-base-content p-4"
+	bind:this={pageContainer}
+>
 	{#if isLoading}
 		<div class="flex justify-center items-center h-64">
 			<p class="text-lg">Loading sentences...</p>
