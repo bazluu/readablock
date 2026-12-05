@@ -17,6 +17,7 @@
 	let successMessage = '';
 	let results = null;
 	let isLoading = false;
+	let translatingFilenames = [];
 
 	$: fileNames = new Set(bookFiles.map((f) => f.name));
 	$: matchedCount = manifestEntries.filter((entry) => fileNames.has(entry.filename)).length;
@@ -124,6 +125,31 @@
 		manifestEntries = manifestEntries.filter((e) => e.filename !== filename);
 	}
 
+	async function translateTitle(entry) {
+		errorMessage = '';
+		translatingFilenames = [...translatingFilenames, entry.filename];
+		try {
+			const response = await fetch(`${baseURL}/app/books/translate-title`, {
+				method: 'POST',
+				credentials: 'include',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ text: entry.name, source: language })
+			});
+			const data = await response.json();
+			if (response.ok) {
+				entry.name_eng = data.translated;
+				manifestEntries = manifestEntries; // invalidate for re-render
+			} else {
+				errorMessage = data.error || 'Translation failed.';
+			}
+		} catch (error) {
+			console.error('Translation error:', error);
+			errorMessage = 'Translation failed. Please try again.';
+		} finally {
+			translatingFilenames = translatingFilenames.filter((f) => f !== entry.filename);
+		}
+	}
+
 	function clearManifest() {
 		manifestEntries = [];
 		document.getElementById('manifest-input').value = '';
@@ -170,7 +196,9 @@
 					return cleaned;
 				})
 			);
-			const manifestFile = new File([editedManifest], 'manifest.json', { type: 'application/json' });
+			const manifestFile = new File([editedManifest], 'manifest.json', {
+				type: 'application/json'
+			});
 
 			const formData = new FormData();
 			formData.append('language', language);
@@ -215,7 +243,7 @@
 	/>
 
 	<div class="flex items-center justify-center p-4">
-		<div class="card w-full max-w-3xl bg-base-200 border border-base-300">
+		<div class="card w-full max-w-7xl bg-base-200 border border-base-300">
 			<div class="card-body p-6 sm:p-8">
 				{#if !isSuperuser}
 					<div class="alert alert-warning">
@@ -438,9 +466,7 @@
 										}
 									}}
 								>
-									<p class="text-base-content/60 mb-2">
-										Drag and drop the book files here, or
-									</p>
+									<p class="text-base-content/60 mb-2">Drag and drop the book files here, or</p>
 									<label class="btn btn-outline btn-sm btn-primary" for="books-input">
 										Browse Files
 									</label>
@@ -460,124 +486,128 @@
 						<!-- Editable manifest -->
 						{#if manifestEntries.length > 0}
 							<div class="overflow-x-auto">
-								<table class="table table-sm">
-									<thead>
-										<tr>
-											<th>Filename</th>
-											<th>Name *</th>
-											<th>Name (EN) *</th>
-											<th>Author</th>
-											<th>Year</th>
-											<th></th>
-										</tr>
-									</thead>
-									<tbody>
-										{#each manifestEntries as entry (entry.filename)}
-											<tr class={fileNames.has(entry.filename) ? '' : 'bg-warning/10'}>
-												<td class="max-w-[180px] truncate align-middle" title={entry.filename}>
-													{entry.filename}
-													{#if !fileNames.has(entry.filename)}
-														<span class="badge badge-warning badge-sm">no file selected</span>
-													{/if}
-												</td>
-												<td class="align-middle">
-													<input
-														type="text"
-														class="input input-bordered input-xs w-full min-w-[120px]"
-														bind:value={entry.name}
-														disabled={isLoading}
-													/>
-												</td>
-												<td class="align-middle">
-													<input
-														type="text"
-														class="input input-bordered input-xs w-full min-w-[120px]"
-														bind:value={entry.name_eng}
-														disabled={isLoading}
-													/>
-												</td>
-												<td class="align-middle">
-													<input
-														type="text"
-														class="input input-bordered input-xs w-full min-w-[90px]"
-														bind:value={entry.author}
-														disabled={isLoading}
-													/>
-												</td>
-												<td class="align-middle">
-													<input
-														type="number"
-														class="input input-bordered input-xs w-20"
-														bind:value={entry.year}
-														disabled={isLoading}
-													/>
-												</td>
-												<td class="align-middle">
+								<div class="min-w-[860px]">
+									<div class="flex gap-2 px-2 pb-1 text-xs font-semibold text-base-content/70">
+										<span class="flex-1 min-w-0">Filename</span>
+										<span class="w-[21%] shrink-0">Title *</span>
+										<span class="w-[28%] shrink-0">Title (EN) *</span>
+										<span class="w-[12%] shrink-0">Author</span>
+										<span class="w-[5%] shrink-0">Year</span>
+										<span class="w-6 shrink-0"></span>
+									</div>
+
+									{#each manifestEntries as entry (entry.filename)}
+										<div
+											class="flex gap-2 items-center px-2 py-1 border-b border-base-300/40 {fileNames.has(
+												entry.filename
+											)
+												? ''
+												: 'bg-warning/10'}"
+										>
+											<div class="flex items-center gap-1 min-w-0 flex-1">
+												<span class="truncate text-sm" title={entry.filename}>{entry.filename}</span
+												>
+												{#if !fileNames.has(entry.filename)}
+													<span class="badge badge-warning badge-xs shrink-0">no file</span>
+												{/if}
+											</div>
+											<input
+												type="text"
+												class="input input-bordered input-xs h-7 px-2 w-[25%] shrink-0"
+												bind:value={entry.name}
+												disabled={isLoading}
+											/>
+											<div class="flex items-center gap-1 w-[25%] shrink-0">
+												<input
+													type="text"
+													class="input input-bordered input-xs h-7 px-2 w-full"
+													bind:value={entry.name_eng}
+													disabled={isLoading}
+												/>
+												{#if !entry.name_eng}
 													<button
 														type="button"
-														class="btn btn-ghost btn-xs btn-circle"
-														on:click={() => removeEntry(entry.filename)}
-														disabled={isLoading}
+														class="btn btn-ghost btn-xs shrink-0"
+														title="Auto-translate from {language || 'detected language'}"
+														on:click={() => translateTitle(entry)}
+														disabled={isLoading || !entry.name?.trim()}
 													>
-														<svg
-															xmlns="http://www.w3.org/2000/svg"
-															class="h-3 w-3"
-															fill="none"
-															viewBox="0 0 24 24"
-															stroke="currentColor"
-														>
-															<path
-																stroke-linecap="round"
-																stroke-linejoin="round"
-																stroke-width="2"
-																d="M6 18L18 6M6 6l12 12"
-															/>
-														</svg>
+														{#if translatingFilenames.includes(entry.filename)}
+															<span class="loading loading-spinner loading-xs"></span>
+														{:else}
+															<svg
+																xmlns="http://www.w3.org/2000/svg"
+																class="h-3 w-3"
+																fill="none"
+																viewBox="0 0 24 24"
+																stroke="currentColor"
+															>
+																<path
+																	stroke-linecap="round"
+																	stroke-linejoin="round"
+																	stroke-width="2"
+																	d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.489"
+																/>
+															</svg>
+														{/if}
 													</button>
-												</td>
-											</tr>
-										{/each}
-									</tbody>
-								</table>
-
-								{#if unmatchedFiles.length > 0}
-									<div class="mt-2">
-										<p class="text-sm text-base-content/60 mb-1">
-											Files without a manifest entry:
-										</p>
-										{#each unmatchedFiles as file (file.name)}
-											<div class="flex items-center gap-2 mb-1">
-												<span class="text-sm truncate max-w-[300px]" title={file.name}>
-													{file.name}
-												</span>
-												<button
-													type="button"
-													class="btn btn-outline btn-xs"
-													on:click={() => addEntry(file.name)}
-													disabled={isLoading}
-												>
-													+ Add entry
-												</button>
+												{/if}
 											</div>
-										{/each}
-									</div>
-								{/if}
+											<input
+												type="text"
+												class="input input-bordered input-xs h-7 px-2 w-[12%] shrink-0"
+												bind:value={entry.author}
+												disabled={isLoading}
+											/>
+											<input
+												type="number"
+												class="input input-bordered input-xs h-7 px-2 w-[5%] shrink-0"
+												bind:value={entry.year}
+												disabled={isLoading}
+											/>
+											<button
+												type="button"
+												class="btn btn-ghost btn-xs btn-circle w-6 shrink-0 justify-center"
+												on:click={() => removeEntry(entry.filename)}
+												disabled={isLoading}
+											>
+												<svg
+													xmlns="http://www.w3.org/2000/svg"
+													class="h-3 w-3"
+													fill="none"
+													viewBox="0 0 24 24"
+													stroke="currentColor"
+												>
+													<path
+														stroke-linecap="round"
+														stroke-linejoin="round"
+														stroke-width="2"
+														d="M6 18L18 6M6 6l12 12"
+													/>
+												</svg>
+											</button>
+										</div>
+									{/each}
+								</div>
 
-								<p class="text-sm mt-2" class:text-warning={matchedCount < manifestEntries.length}>
+								<p
+									class="text-sm mt-2 px-2"
+									class:text-warning={matchedCount < manifestEntries.length}
+								>
 									{matchedCount} of {manifestEntries.length} entries have a matching file —
 									{bookFiles.length} files selected. Entries are edited before upload.
 									{#if matchedCount < manifestEntries.length}
 										<span class="font-semibold">
 											{manifestEntries.length - matchedCount}
 											{manifestEntries.length - matchedCount === 1 ? 'entry has' : 'entries have'} no
-											file and {manifestEntries.length - matchedCount === 1 ? 'will be' : 'will all be'}
-											uploaded as warnings.
+											file and will be uploaded as warnings.
 										</span>
 									{/if}
 								</p>
 							</div>
 						{/if}
 
+						<!-- Results -->
 						<!-- Results -->
 						{#if results}
 							<div class="overflow-x-auto">
