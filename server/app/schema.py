@@ -58,6 +58,15 @@ class BookUploadContentSchema(Schema):
     reading_ease_score: float | None = None
 
 
+class BookBatchManifestEntry(Schema):
+    filename: str
+    name: str
+    name_eng: str
+    author: str | None = None
+    year: int | None = None
+    description: str | None = None
+
+
 class FeedbackSchema(Schema):
     type: str
     body: str

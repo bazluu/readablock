@@ -8,11 +8,14 @@ from django.http import FileResponse
 from ninja import NinjaAPI, File, Form
 from ninja.files import UploadedFile
 from ninja.responses import Response
+import json
 import secrets
 import os
 import magic
 import requests
 from datetime import date
+
+from pydantic import ValidationError
 
 from app import schema, services, selectors, models, constants
 from app.constants import CODE_TO_GOOGLE_TTS
@@ -622,6 +625,116 @@ def upload_book(request, data: Form[schema.BookUploadSchema], file: UploadedFile
         return Response({"error": "Book not found"}, status=404)
 
     return Response({"id": book.id, "message": "Book uploaded successfully"}, status=201)
+
+
+@api.post("/books/upload-batch")
+def upload_books_batch(
+    request,
+    language: str = Form(...),
+    manifest: UploadedFile = File(...),
+    files: list[UploadedFile] = File(...),
+):
+    """
+    Superuser bulk upload: a JSON manifest describing each book plus the book
+    files themselves. One language per batch. Books are created public and
+    sentences are not cached (populated on first read).
+    """
+    try:
+        user = User.objects.get(id=request.session["user_id"])
+    except (KeyError, User.DoesNotExist):
+        return Response({"error": "Authentication required"}, status=401)
+
+    if not user.is_superuser:
+        return Response({"error": "Superuser required"}, status=403)
+
+    if language not in constants.SUPPORTED_LANGUAGES:
+        return Response(
+            {
+                "error": f"Invalid language. Supported languages: {', '.join(constants.SUPPORTED_LANGUAGES)}"
+            },
+            status=400,
+        )
+
+    try:
+        manifest_data = json.loads(manifest.read().decode("utf-8"))
+        entries = [schema.BookBatchManifestEntry(**entry) for entry in manifest_data]
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError) as e:
+        return Response({"error": f"Invalid manifest JSON: {e}"}, status=400)
+    except ValidationError as e:
+        return Response({"error": f"Invalid manifest entries: {e}"}, status=400)
+
+    if not entries:
+        return Response({"error": "Manifest contains no books"}, status=400)
+
+    manifest_filenames = [entry.filename for entry in entries]
+    if len(manifest_filenames) != len(set(manifest_filenames)):
+        return Response({"error": "Manifest contains duplicate filenames"}, status=400)
+
+    files_by_name = {}
+    for file in files:
+        if file.name in files_by_name:
+            return Response({"error": f"Duplicate uploaded file: {file.name}"}, status=400)
+        files_by_name[file.name] = file
+
+    uploaded_filenames = set(files_by_name)
+    unmatched_files = [name for name in manifest_filenames if name not in uploaded_filenames]
+    unmatched_files += [file.name for file in files if file.name not in set(manifest_filenames)]
+
+    created = []
+    errors = []
+    for entry in entries:
+        try:
+            file = files_by_name.get(entry.filename)
+            if file is None:
+                raise ValueError("File not provided with the upload")
+            if file.size > MAX_FILE_SIZE:
+                raise ValueError("File exceeds the 50 MB size limit")
+
+            ext = os.path.splitext(file.name)[1].lower()
+            if ext not in ALLOWED_EXTENSIONS:
+                raise ValueError(
+                    f"Invalid file type. Allowed types: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
+                )
+            mime = magic.from_buffer(file.read(2048), mime=True)
+            file.seek(0)
+            if mime not in ALLOWED_MIME_TYPES[ext]:
+                raise ValueError("File content does not match the expected type")
+
+            random_suffix = secrets.token_hex(8)
+            base_name = os.path.splitext(file.name)[0]
+            file.name = f"{base_name}_{random_suffix}{ext}"
+
+            book = models.Book(
+                title=entry.name,
+                title_en=entry.name_eng,
+                author=entry.author,
+                year=entry.year,
+                language=language,
+                description=entry.description,
+                file=file,
+                file_type=ext.lstrip("."),
+                uploaded_by_id=user.id,
+                is_public=True,
+            )
+            book.save()
+
+            # Show the newly uploaded books on the uploader's dashboard.
+            models.BookCollection.objects.create(user=user, book=book)
+            created.append({"filename": entry.filename, "id": book.id})
+        except ValueError as e:
+            errors.append({"filename": entry.filename, "error": str(e)})
+        except Exception as e:
+            errors.append({"filename": entry.filename, "error": f"Unexpected error: {e}"})
+
+    result = {
+        "created": created,
+        "errors": errors,
+        "unmatched_files": unmatched_files,
+    }
+
+    if not created:
+        return Response(result, status=400)
+    return Response(result, status=201)
 
 
 @api.post("/books/upload-content")

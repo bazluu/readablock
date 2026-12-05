@@ -199,12 +199,13 @@
 	<title>Upload Book — readablock</title>
 </svelte:head>
 
-<div class="min-h-screen bg-base-100">
+<div class="min-h-screen bg-base-100 pb-8">
 	<PageHeader title="Upload a Book" subtitle="Add a book to your library (.epub or paste text)" />
 
 	<div class="flex items-center justify-center p-4">
 		<div class="card w-full max-w-lg bg-base-200 border border-base-300">
 			<div class="card-body p-6 sm:p-8">
+
 				<!-- Error Message -->
 				{#if errorMessage}
 					<div class="alert alert-error mb-4">
@@ -514,4 +515,10 @@
 			</div>
 		</div>
 	</div>
+
+	{#if isSuperuser}
+		<div class="flex justify-center pb-4">
+			<a href="/upload-batch" class="btn btn-outline btn-sm">Batch upload</a>
+		</div>
+	{/if}
 </div>
