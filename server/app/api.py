@@ -687,6 +687,12 @@ def upload_books_batch(
             file = files_by_name.get(entry.filename)
             if file is None:
                 raise ValueError("File not provided with the upload")
+
+            if models.Book.objects.filter(
+                title__iexact=entry.name, author__iexact=entry.author
+            ).exists():
+                raise ValueError("A book with this title and author already exists")
+
             if file.size > MAX_FILE_SIZE:
                 raise ValueError("File exceeds the 50 MB size limit")
 
