@@ -8,7 +8,6 @@
 	const MAX_FILE_SIZE = MAX_FILE_SIZE_MB * 1024 * 1024;
 
 	let language = '';
-	let manifestFile = null;
 	let bookFiles = [];
 	let manifestEntries = [];
 	let isSuperuser = false;
@@ -19,7 +18,10 @@
 	let results = null;
 	let isLoading = false;
 
-	$: matchedCount = manifestEntries.filter((entry) => entry.matched).length;
+	$: fileNames = new Set(bookFiles.map((f) => f.name));
+	$: matchedCount = manifestEntries.filter((entry) => fileNames.has(entry.filename)).length;
+	$: unmatchedFiles = bookFiles.filter((f) => !manifestEntries.some((e) => e.filename === f.name));
+	$: rowsValid = manifestEntries.every((e) => e.name?.trim() && e.name_eng?.trim());
 
 	onMount(async () => {
 		if (!language && selectedLanguage.value) {
@@ -56,7 +58,6 @@
 
 		const selected = e.target.files?.[0];
 		if (!selected) {
-			manifestFile = null;
 			manifestEntries = [];
 			return;
 		}
@@ -74,12 +75,7 @@
 				e.target.value = '';
 				return;
 			}
-			manifestFile = selected;
-			manifestEntries = parsed.map((entry) => ({
-				...entry,
-				matched: false
-			}));
-			markMatches();
+			manifestEntries = parsed;
 		} catch (error) {
 			errorMessage = 'Manifest is not valid JSON';
 			e.target.value = '';
@@ -94,7 +90,6 @@
 		const selected = Array.from(e.target.files ?? []);
 		if (selected.length === 0) {
 			bookFiles = [];
-			markMatches();
 			return;
 		}
 
@@ -115,26 +110,27 @@
 		}
 
 		bookFiles = selected;
-		markMatches();
 	}
 
-	function markMatches() {
-		const fileNames = new Set(bookFiles.map((f) => f.name));
-		manifestEntries = manifestEntries.map((entry) => ({
-			...entry,
-			matched: fileNames.has(entry.filename)
-		}));
+	function addEntry(filename) {
+		const stem = filename.replace(/\.[^.]+$/, '');
+		manifestEntries = [
+			...manifestEntries,
+			{ filename, name: stem, name_eng: '', author: '', year: '' }
+		];
+	}
+
+	function removeEntry(filename) {
+		manifestEntries = manifestEntries.filter((e) => e.filename !== filename);
 	}
 
 	function clearManifest() {
-		manifestFile = null;
 		manifestEntries = [];
 		document.getElementById('manifest-input').value = '';
 	}
 
 	function clearBooks() {
 		bookFiles = [];
-		markMatches();
 		document.getElementById('books-input').value = '';
 	}
 
@@ -144,8 +140,8 @@
 		successMessage = '';
 		results = null;
 
-		if (!manifestFile) {
-			errorMessage = 'Please select the manifest JSON';
+		if (manifestEntries.length === 0) {
+			errorMessage = 'Please select and fill in a manifest';
 			return;
 		}
 		if (bookFiles.length === 0) {
@@ -156,14 +152,26 @@
 			errorMessage = 'Please select a language';
 			return;
 		}
-		if (matchedCount !== manifestEntries.length) {
-			errorMessage = 'Some manifest entries have no matching file';
+		if (!rowsValid) {
+			errorMessage = 'Every manifest entry needs a name and an English name';
 			return;
 		}
 
 		isLoading = true;
 
 		try {
+			// The edited entries become the manifest that lands in the bucket.
+			const editedManifest = JSON.stringify(
+				manifestEntries.map((entry) => {
+					const cleaned = { filename: entry.filename, name: entry.name, name_eng: entry.name_eng };
+					if (entry.author) cleaned.author = entry.author;
+					if (entry.year) cleaned.year = Number(entry.year);
+					if (entry.description) cleaned.description = entry.description;
+					return cleaned;
+				})
+			);
+			const manifestFile = new File([editedManifest], 'manifest.json', { type: 'application/json' });
+
 			const formData = new FormData();
 			formData.append('language', language);
 			formData.append('manifest', manifestFile);
@@ -179,8 +187,8 @@
 
 			const data = await response.json();
 
-			if (response.ok || data.created?.length) {
-				successMessage = `Uploaded ${data.created.length} of ${manifestEntries.length} books`;
+			if (response.ok) {
+				successMessage = `Stored ${data.stored.length} books in ${data.language}/${data.id}/`;
 				results = data;
 				clearManifest();
 				clearBooks();
@@ -200,14 +208,14 @@
 	<title>Batch Upload — readablock</title>
 </svelte:head>
 
-<div class="min-h-screen bg-base-100">
+<div class="min-h-screen bg-base-100 pb-8">
 	<PageHeader
 		title="Batch Upload Books"
 		subtitle="Upload many books at once with a JSON manifest (superuser only)"
 	/>
 
 	<div class="flex items-center justify-center p-4">
-		<div class="card w-full max-w-2xl bg-base-200 border border-base-300">
+		<div class="card w-full max-w-3xl bg-base-200 border border-base-300">
 			<div class="card-body p-6 sm:p-8">
 				{#if !isSuperuser}
 					<div class="alert alert-warning">
@@ -292,10 +300,12 @@
 						<div class="form-control">
 							<label class="label" for="manifest-input">
 								<span class="label-text">Manifest</span>
-								<span class="label-text-alt text-base-content/50">One .json file</span>
+								<span class="label-text-alt text-base-content/50">
+									One .json file · editable below
+								</span>
 							</label>
 
-							{#if manifestFile}
+							{#if manifestEntries.length > 0}
 								<div class="flex items-center gap-3 p-4 bg-base-200 rounded-lg">
 									<svg
 										xmlns="http://www.w3.org/2000/svg"
@@ -311,7 +321,9 @@
 											d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"
 										/>
 									</svg>
-									<span class="text-sm truncate flex-1">{manifestFile.name}</span>
+									<span class="text-sm flex-1">
+										{manifestEntries.length} manifest entries loaded
+									</span>
 									<button
 										type="button"
 										class="btn btn-ghost btn-sm btn-circle"
@@ -445,38 +457,123 @@
 							{/if}
 						</div>
 
-						<!-- Preview -->
+						<!-- Editable manifest -->
 						{#if manifestEntries.length > 0}
 							<div class="overflow-x-auto">
 								<table class="table table-sm">
 									<thead>
 										<tr>
 											<th>Filename</th>
-											<th>Name</th>
-											<th>Name (EN)</th>
-											<th>File</th>
+											<th>Name *</th>
+											<th>Name (EN) *</th>
+											<th>Author</th>
+											<th>Year</th>
+											<th></th>
 										</tr>
 									</thead>
 									<tbody>
-										{#each manifestEntries as entry}
-											<tr>
-												<td class="max-w-[200px] truncate">{entry.filename}</td>
-												<td>{entry.name}</td>
-												<td>{entry.name_eng}</td>
-												<td>
-													{#if entry.matched}
-														<span class="badge badge-success badge-sm">matched</span>
-													{:else}
-														<span class="badge badge-error badge-sm">missing</span>
+										{#each manifestEntries as entry (entry.filename)}
+											<tr class={fileNames.has(entry.filename) ? '' : 'bg-warning/10'}>
+												<td class="max-w-[180px] truncate align-middle" title={entry.filename}>
+													{entry.filename}
+													{#if !fileNames.has(entry.filename)}
+														<span class="badge badge-warning badge-sm">no file selected</span>
 													{/if}
+												</td>
+												<td class="align-middle">
+													<input
+														type="text"
+														class="input input-bordered input-xs w-full min-w-[120px]"
+														bind:value={entry.name}
+														disabled={isLoading}
+													/>
+												</td>
+												<td class="align-middle">
+													<input
+														type="text"
+														class="input input-bordered input-xs w-full min-w-[120px]"
+														bind:value={entry.name_eng}
+														disabled={isLoading}
+													/>
+												</td>
+												<td class="align-middle">
+													<input
+														type="text"
+														class="input input-bordered input-xs w-full min-w-[90px]"
+														bind:value={entry.author}
+														disabled={isLoading}
+													/>
+												</td>
+												<td class="align-middle">
+													<input
+														type="number"
+														class="input input-bordered input-xs w-20"
+														bind:value={entry.year}
+														disabled={isLoading}
+													/>
+												</td>
+												<td class="align-middle">
+													<button
+														type="button"
+														class="btn btn-ghost btn-xs btn-circle"
+														on:click={() => removeEntry(entry.filename)}
+														disabled={isLoading}
+													>
+														<svg
+															xmlns="http://www.w3.org/2000/svg"
+															class="h-3 w-3"
+															fill="none"
+															viewBox="0 0 24 24"
+															stroke="currentColor"
+														>
+															<path
+																stroke-linecap="round"
+																stroke-linejoin="round"
+																stroke-width="2"
+																d="M6 18L18 6M6 6l12 12"
+															/>
+														</svg>
+													</button>
 												</td>
 											</tr>
 										{/each}
 									</tbody>
 								</table>
-								<p class="text-sm text-base-content/60 mt-2">
-									{matchedCount} of {manifestEntries.length} books matched —
-									{bookFiles.length} files selected
+
+								{#if unmatchedFiles.length > 0}
+									<div class="mt-2">
+										<p class="text-sm text-base-content/60 mb-1">
+											Files without a manifest entry:
+										</p>
+										{#each unmatchedFiles as file (file.name)}
+											<div class="flex items-center gap-2 mb-1">
+												<span class="text-sm truncate max-w-[300px]" title={file.name}>
+													{file.name}
+												</span>
+												<button
+													type="button"
+													class="btn btn-outline btn-xs"
+													on:click={() => addEntry(file.name)}
+													disabled={isLoading}
+												>
+													+ Add entry
+												</button>
+											</div>
+										{/each}
+									</div>
+								{/if}
+
+								<p class="text-sm mt-2" class:text-warning={matchedCount < manifestEntries.length}>
+									{matchedCount} of {manifestEntries.length} entries have a matching file —
+									{bookFiles.length} files selected. Entries are edited before upload.
+									{#if matchedCount < manifestEntries.length}
+										<span class="font-semibold">
+											{manifestEntries.length - matchedCount}
+											{manifestEntries.length - matchedCount === 1 ? 'entry has' : 'entries have'} no
+											file and {manifestEntries.length - matchedCount === 1 ? 'will be' : 'will all be'}
+											uploaded as warnings.
+										</span>
+									{/if}
 								</p>
 							</div>
 						{/if}
@@ -492,10 +589,10 @@
 										</tr>
 									</thead>
 									<tbody>
-										{#each results.created as item}
+										{#each results.stored as filename}
 											<tr>
-												<td class="max-w-[300px] truncate">{item.filename}</td>
-												<td><span class="badge badge-success badge-sm">uploaded</span></td>
+												<td class="max-w-[300px] truncate">{filename}</td>
+												<td><span class="badge badge-success badge-sm">stored</span></td>
 											</tr>
 										{/each}
 										{#each results.errors as item}
@@ -506,16 +603,17 @@
 												</td>
 											</tr>
 										{/each}
-										{#each results.unmatched_files as filename}
-											<tr>
-												<td class="max-w-[300px] truncate">{filename}</td>
-												<td>
-													<span class="badge badge-warning badge-sm">not in manifest</span>
-												</td>
-											</tr>
-										{/each}
 									</tbody>
 								</table>
+								{#if results.warnings.length > 0}
+									<div class="alert alert-warning mt-2 text-sm">
+										<div>
+											{#each results.warnings as warning}
+												<div>{warning}</div>
+											{/each}
+										</div>
+									</div>
+								{/if}
 							</div>
 						{/if}
 
@@ -524,7 +622,10 @@
 							<button
 								type="submit"
 								class="btn btn-primary w-full"
-								disabled={isLoading || !manifestFile || matchedCount !== manifestEntries.length}
+								disabled={isLoading ||
+									manifestEntries.length === 0 ||
+									bookFiles.length === 0 ||
+									!rowsValid}
 							>
 								{#if isLoading}
 									<span class="loading loading-spinner"></span>
