@@ -3,6 +3,7 @@ from django.contrib.auth.models import User
 from django.db.models import F, Q
 from django.core.cache import cache
 from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.http import FileResponse
 
 from ninja import NinjaAPI, File, Form
@@ -596,7 +597,7 @@ def upload_book(request, data: Form[schema.BookUploadSchema], file: UploadedFile
 
     random_suffix = secrets.token_hex(8)
     base_name = os.path.splitext(file.name)[0]
-    file.name = f"{base_name}_{random_suffix}{ext}"
+    storage_name = f"{base_name}_{random_suffix}{ext}"
 
     is_public = data.is_public if user.is_superuser else False
     reading_ease_score = data.reading_ease_score if user.is_superuser else None
@@ -607,24 +608,66 @@ def upload_book(request, data: Form[schema.BookUploadSchema], file: UploadedFile
         language=data.language,
         description=data.description,
         reading_ease_score=reading_ease_score,
-        file=file,
         file_type=file_type,
         uploaded_by_id=user.id,
         is_public=is_public
     )
-    book.save()
+    try:
+        # Upload to the storage bucket first; the DB row is only written
+        # once the file is safely stored.
+        book.file.save(storage_name, file, save=False)
+    except Exception as e:
+        return Response({"error": f"Failed to upload file to storage: {e}"}, status=502)
+
+    try:
+        book.save()
+    except Exception:
+        # DB write failed after upload: don't orphan the bucket object.
+        book.file.delete(save=False)
+        raise
 
     # The uploader's new book is displayed in their dashboard.
     models.BookCollection.objects.create(user=user, book=book)
 
-    # Save book sentences to cache and store sentence count on the book
+    # Store sentence count on the book
     try:
-        services.cache_book_sentences(book.id, user.id)
         services.update_sentence_count(book, cache.get(f"{user.id}:{book.id}"))
     except models.Book.DoesNotExist:
         return Response({"error": "Book not found"}, status=404)
 
     return Response({"id": book.id, "message": "Book uploaded successfully"}, status=201)
+
+
+@api.post("/books/translate-title")
+def translate_book_title(request, data: schema.TranslateTitleSchema):
+    """
+    Superuser helper for the batch upload form: translate a book title from
+    the batch language into English. Reuses the translate service.
+    """
+    try:
+        user = User.objects.get(id=request.session["user_id"])
+    except (KeyError, User.DoesNotExist):
+        return Response({"error": "Authentication required"}, status=401)
+
+    if not user.is_superuser:
+        return Response({"error": "Superuser required"}, status=403)
+
+    if not data.text.strip():
+        return Response({"error": "Text cannot be empty"}, status=400)
+
+    try:
+        translated = services.translate(data.text, data.source, "EN-GB", None)
+    except ValueError as error:
+        return Response({"error": str(error)}, status=400)
+    except requests.HTTPError as error:
+        return Response({"error": f"Google Translate API error: {str(error)}"}, status=400)
+    except requests.RequestException as error:
+        print(f"Google Translate request failed: {error}")
+        return Response({"error": "Translation service unavailable"}, status=502)
+    except Exception as error:
+        return Response({"error": f"Translation error: {str(error)}"}, status=500)
+
+    return Response({"translated": translated}, status=200)
 
 
 @api.post("/books/upload-batch")
@@ -635,9 +678,9 @@ def upload_books_batch(
     files: list[UploadedFile] = File(...),
 ):
     """
-    Superuser bulk upload: a JSON manifest describing each book plus the book
-    files themselves. One language per batch. Books are created public and
-    sentences are not cached (populated on first read).
+    Superuser bulk upload: stores a JSON manifest and its book files in the
+    storage bucket under {lang}/{random-id}/. No DB records are created; a
+    separate pipeline picks the folders up later.
     """
     try:
         user = User.objects.get(id=request.session["user_id"])
@@ -676,71 +719,79 @@ def upload_books_batch(
             return Response({"error": f"Duplicate uploaded file: {file.name}"}, status=400)
         files_by_name[file.name] = file
 
-    uploaded_filenames = set(files_by_name)
-    unmatched_files = [name for name in manifest_filenames if name not in uploaded_filenames]
-    unmatched_files += [file.name for file in files if file.name not in set(manifest_filenames)]
-
-    created = []
+    # Fail fast: validate every file before storing anything.
+    valid_files = {}
     errors = []
-    for entry in entries:
-        try:
-            file = files_by_name.get(entry.filename)
-            if file is None:
-                raise ValueError("File not provided with the upload")
-
-            if models.Book.objects.filter(
-                title__iexact=entry.name, author__iexact=entry.author
-            ).exists():
-                raise ValueError("A book with this title and author already exists")
-
-            if file.size > MAX_FILE_SIZE:
-                raise ValueError("File exceeds the 50 MB size limit")
-
-            ext = os.path.splitext(file.name)[1].lower()
-            if ext not in ALLOWED_EXTENSIONS:
-                raise ValueError(
-                    f"Invalid file type. Allowed types: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
-                )
-            mime = magic.from_buffer(file.read(2048), mime=True)
-            file.seek(0)
-            if mime not in ALLOWED_MIME_TYPES[ext]:
-                raise ValueError("File content does not match the expected type")
-
-            random_suffix = secrets.token_hex(8)
-            base_name = os.path.splitext(file.name)[0]
-            file.name = f"{base_name}_{random_suffix}{ext}"
-
-            book = models.Book(
-                title=entry.name,
-                title_en=entry.name_eng,
-                author=entry.author,
-                year=entry.year,
-                language=language,
-                description=entry.description,
-                file=file,
-                file_type=ext.lstrip("."),
-                uploaded_by_id=user.id,
-                is_public=True,
+    for name, file in files_by_name.items():
+        if file.size > MAX_FILE_SIZE:
+            errors.append({"filename": name, "error": "File exceeds the 50 MB size limit"})
+            continue
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            errors.append(
+                {
+                    "filename": name,
+                    "error": f"Invalid file type. Allowed types: {', '.join(sorted(ALLOWED_EXTENSIONS))}",
+                }
             )
-            book.save()
+            continue
+        mime = magic.from_buffer(file.read(2048), mime=True)
+        file.seek(0)
+        if mime not in ALLOWED_MIME_TYPES[ext]:
+            errors.append({"filename": name, "error": "File content does not match the expected type"})
+            continue
+        valid_files[name] = file
 
-            # Show the newly uploaded books on the uploader's dashboard.
-            models.BookCollection.objects.create(user=user, book=book)
-            created.append({"filename": entry.filename, "id": book.id})
-        except ValueError as e:
-            errors.append({"filename": entry.filename, "error": str(e)})
+    upload_id = secrets.token_hex(8)
+    prefix = f"{language}/{upload_id}"
+    saved = []
+
+    def abort_storage(error: Exception):
+        # Infra failure mid-upload: don't leave a partial folder behind.
+        for path in saved:
+            default_storage.delete(path)
+        return Response({"error": f"Failed to upload to storage: {error}"}, status=502)
+
+    try:
+        saved.append(default_storage.save(f"{prefix}/manifest.json", manifest))
+    except Exception as e:
+        return abort_storage(e)
+
+    stored = []
+    warnings = []
+    for name, file in valid_files.items():
+        try:
+            saved.append(default_storage.save(f"{prefix}/{name}", file))
+            stored.append(name)
         except Exception as e:
-            errors.append({"filename": entry.filename, "error": f"Unexpected error: {e}"})
+            return abort_storage(e)
 
-    result = {
-        "created": created,
-        "errors": errors,
-        "unmatched_files": unmatched_files,
-    }
+    for entry in entries:
+        if entry.filename not in files_by_name:
+            warnings.append(f"{entry.filename}: file not provided with the upload")
+        elif entry.filename not in valid_files:
+            warnings.append(f"{entry.filename}: file rejected, see errors")
+    for name in valid_files:
+        if name not in manifest_filenames:
+            warnings.append(f"{name}: file has no manifest entry")
 
-    if not created:
-        return Response(result, status=400)
-    return Response(result, status=201)
+    if not stored:
+        # Nothing was stored: remove the folder instead of leaving a
+        # manifest-only husk for the pipeline.
+        for path in saved:
+            default_storage.delete(path)
+        return Response({"errors": errors, "warnings": warnings}, status=400)
+
+    return Response(
+        {
+            "id": upload_id,
+            "language": language,
+            "stored": stored,
+            "errors": errors,
+            "warnings": warnings,
+        },
+        status=201,
+    )
 
 
 @api.post("/books/upload-content")
@@ -777,12 +828,23 @@ def upload_book_content(request, data: schema.BookUploadContentSchema):
         language=data.language,
         description=data.description,
         reading_ease_score=reading_ease_score,
-        file=content_file,
         file_type="txt",
         uploaded_by_id=user.id,
         is_public=is_public
     )
-    book.save()
+    try:
+        # Upload to the storage bucket first; the DB row is only written
+        # once the file is safely stored.
+        book.file.save(file_name, content_file, save=False)
+    except Exception as e:
+        return Response({"error": f"Failed to upload file to storage: {e}"}, status=502)
+
+    try:
+        book.save()
+    except Exception:
+        # DB write failed after upload: don't orphan the bucket object.
+        book.file.delete(save=False)
+        raise
 
     # The uploader's new book is displayed in their dashboard.
     models.BookCollection.objects.create(user=user, book=book)

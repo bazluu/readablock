@@ -67,6 +67,11 @@ class BookBatchManifestEntry(Schema):
     description: str | None = None
 
 
+class TranslateTitleSchema(Schema):
+    text: str
+    source: str
+
+
 class FeedbackSchema(Schema):
     type: str
     body: str
