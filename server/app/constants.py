@@ -91,3 +91,5 @@ SUPPORTED_LANGUAGES = [lang["code"] for lang in LANGUAGES]
 
 CODE_TO_GOOGLE_TTS = {lang["code"]: lang["google_tts"] for lang in LANGUAGES if lang["google_tts"]}
 GOOGLE_TTS_TO_CODE = {lang["google_tts"]: lang["code"] for lang in LANGUAGES if lang["google_tts"]}
+
+ALLOWED_EXTENSIONS = {".epub", ".kepub", ".txt"}
