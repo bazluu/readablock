@@ -168,6 +168,32 @@ def get_book_upload_path(instance, filename):
     return f"books/{uuid.uuid4()}{ext}"
 
 
+def book_process_key(language, upload_id, filename):
+    return f"book_process:{language}:{upload_id}:{filename}"
+
+
+def mark_book_to_upload(language, upload_id, filename, to_upload: bool):
+    """Mark a batch book file for ingestion (True) or skip it (False).
+
+    Called by the batch upload API for every stored file (True = pending).
+    """
+    cache.set(
+        book_process_key(language, upload_id, filename),
+        to_upload,
+        timeout=None,  # flags live until the batch folder is cleared out
+    )
+
+
+def book_to_upload(language, upload_id, filename):
+    """Return True/False for a batch book's flag, or None when none exists."""
+    value = cache.get(book_process_key(language, upload_id, filename))
+    return None if value is None else value is True
+
+
+def clear_book_upload_flags(language, upload_id, filenames):
+    cache.delete_many([book_process_key(language, upload_id, f) for f in filenames])
+
+
 def delete_book_by_id(book_id: int) -> None:
     book = models.Book.objects.get(id=book_id)
 

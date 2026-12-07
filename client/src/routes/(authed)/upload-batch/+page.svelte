@@ -1,6 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
-	import { baseURL, selectedLanguage } from '$lib/state.svelte.js';
+	import { baseURL } from '$lib/state.svelte.js';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 
 	const ALLOWED_EXTENSIONS = ['.txt', '.epub', '.kepub'];
@@ -25,10 +25,6 @@
 	$: rowsValid = manifestEntries.every((e) => e.name?.trim() && e.name_eng?.trim());
 
 	onMount(async () => {
-		if (!language && selectedLanguage.value) {
-			language = selectedLanguage.value;
-		}
-
 		try {
 			const response = await fetch(`${baseURL}/app/supported-languages`, {
 				credentials: 'include'
@@ -71,12 +67,14 @@
 
 		try {
 			const parsed = JSON.parse(await selected.text());
-			if (!Array.isArray(parsed) || parsed.length === 0) {
-				errorMessage = 'Manifest must be a non-empty JSON array of books';
+			// Accept a bare array of entries or the object shape with a books array.
+			const entries = Array.isArray(parsed) ? parsed : parsed?.books;
+			if (!Array.isArray(entries) || entries.length === 0) {
+				errorMessage = 'Manifest must be a non-empty JSON array of books or an object with a books array';
 				e.target.value = '';
 				return;
 			}
-			manifestEntries = parsed;
+			manifestEntries = entries;
 		} catch (error) {
 			errorMessage = 'Manifest is not valid JSON';
 			e.target.value = '';
@@ -186,16 +184,17 @@
 		isLoading = true;
 
 		try {
-			// The edited entries become the manifest that lands in the bucket.
-			const editedManifest = JSON.stringify(
-				manifestEntries.map((entry) => {
+			// The edited entries become the manifest that lands in the bucket;
+			// the pipeline records the ingested book id on each entry in it.
+			const editedManifest = JSON.stringify({
+				books: manifestEntries.map((entry) => {
 					const cleaned = { filename: entry.filename, name: entry.name, name_eng: entry.name_eng };
 					if (entry.author) cleaned.author = entry.author;
 					if (entry.year) cleaned.year = Number(entry.year);
 					if (entry.description) cleaned.description = entry.description;
 					return cleaned;
 				})
-			);
+			});
 			const manifestFile = new File([editedManifest], 'manifest.json', {
 				type: 'application/json'
 			});
@@ -216,7 +215,7 @@
 			const data = await response.json();
 
 			if (response.ok) {
-				successMessage = `Stored ${data.stored.length} books in ${data.language}/${data.id}/`;
+				successMessage = `Stored ${data.stored.length} books in uploads/${data.language}/${data.id}/ — queued for ingestion`;
 				results = data;
 				clearManifest();
 				clearBooks();

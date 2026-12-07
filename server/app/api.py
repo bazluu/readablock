@@ -5,6 +5,7 @@ from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.http import FileResponse
+from django.utils import timezone
 
 from ninja import NinjaAPI, File, Form
 from ninja.files import UploadedFile
@@ -19,14 +20,13 @@ from datetime import date
 from pydantic import ValidationError
 
 from app import schema, services, selectors, models, constants
-from app.constants import CODE_TO_GOOGLE_TTS
+from app.constants import ALLOWED_EXTENSIONS, CODE_TO_GOOGLE_TTS
 from billing import services as billing_services
 from core import models as core_models
 from core import services as core_services
 
 api = NinjaAPI()
 
-ALLOWED_EXTENSIONS = {".epub", ".kepub", ".txt"}
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
 MAX_PIN_ATTEMPTS = 5
 
@@ -695,13 +695,18 @@ def upload_books_batch(
             {
                 "error": f"Invalid language. Supported languages: {', '.join(constants.SUPPORTED_LANGUAGES)}"
             },
-            status=400,
+            status=400
         )
 
     try:
         manifest_data = json.loads(manifest.read().decode("utf-8"))
-        entries = [schema.BookBatchManifestEntry(**entry) for entry in manifest_data]
-    except (UnicodeDecodeError, json.JSONDecodeError, TypeError) as e:
+        # Accept a bare array of entries or the object shape; the manifest
+        # stored in the bucket always gets the object shape the pipeline
+        # expects (uploaded_at, books).
+        if isinstance(manifest_data, list):
+            manifest_data = {"books": manifest_data}
+        entries = [schema.BookBatchManifestEntry(**entry) for entry in manifest_data["books"]]
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError, KeyError) as e:
         return Response({"error": f"Invalid manifest JSON: {e}"}, status=400)
     except ValidationError as e:
         return Response({"error": f"Invalid manifest entries: {e}"}, status=400)
@@ -743,7 +748,17 @@ def upload_books_batch(
         valid_files[name] = file
 
     upload_id = secrets.token_hex(8)
-    prefix = f"{language}/{upload_id}"
+    prefix = f"uploads/{language}/{upload_id}"
+    stored_manifest = ContentFile(
+        json.dumps(
+            {
+                "uploaded_at": timezone.now().isoformat(),
+                "books": manifest_data["books"],
+            },
+            ensure_ascii=False,
+            indent=2
+        ).encode("utf-8")
+    )
     saved = []
 
     def abort_storage(error: Exception):
@@ -753,7 +768,7 @@ def upload_books_batch(
         return Response({"error": f"Failed to upload to storage: {error}"}, status=502)
 
     try:
-        saved.append(default_storage.save(f"{prefix}/manifest.json", manifest))
+        saved.append(default_storage.save(f"{prefix}/manifest.json", stored_manifest))
     except Exception as e:
         return abort_storage(e)
 
@@ -782,6 +797,15 @@ def upload_books_batch(
             default_storage.delete(path)
         return Response({"errors": errors, "warnings": warnings}, status=400)
 
+    # Flag every stored file as pending ingestion. Best-effort: if the cache
+    # is down the files stay stored but their flags are missing, so the
+    # pipeline skips them until they are queued manually.
+    try:
+        for name in stored:
+            services.mark_book_to_upload(language, upload_id, name, True)
+    except Exception as e:
+        print(f"Failed to flag batch {language}/{upload_id} as pending: {e}")
+
     return Response(
         {
             "id": upload_id,
@@ -790,7 +814,7 @@ def upload_books_batch(
             "errors": errors,
             "warnings": warnings,
         },
-        status=201,
+        status=201
     )
 
 

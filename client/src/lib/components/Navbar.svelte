@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { baseURL, selectedLanguage, wordGoal } from '$lib/state.svelte.js';
-	import { ChevronDown, LayoutDashboard, Library, Upload, Languages, MessageSquare, LogOut, Goal, User, Menu, Layers, FileUp } from 'lucide-svelte';
+	import { ChevronDown, LayoutDashboard, Library, Upload, Languages, MessageSquare, LogOut, Goal, User, Menu } from 'lucide-svelte';
 	import WordGoalModal from '$lib/components/WordGoalModal.svelte';
 
 	let languages = $state([]);
@@ -212,21 +212,6 @@
 							>
 								<LogOut class="h-4 w-4" />
 								Log out
-							</button>
-							<div class="divider my-1 text-xs uppercase opacity-60">Admin</div>
-							<button
-								class="w-full flex items-center gap-2 text-left px-4 py-2 btn justify-start"
-								onclick={() => goto('/batches')}
-							>
-								<Layers class="h-4 w-4" />
-								Batches
-							</button>
-							<button
-								class="w-full flex items-center gap-2 text-left px-4 py-2 btn justify-start"
-								onclick={() => goto('/upload-batch')}
-							>
-								<FileUp class="h-4 w-4" />
-								Upload batch
 							</button>
 						</div>
 					{/if}
