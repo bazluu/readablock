@@ -190,8 +190,8 @@ def book_to_upload(language, upload_id, filename):
     return None if value is None else value is True
 
 
-def clear_book_upload_flags(language, upload_id, filenames):
-    cache.delete_many([book_process_key(language, upload_id, f) for f in filenames])
+def clear_book_upload_flag(language, upload_id, filename):
+    cache.delete(book_process_key(language, upload_id, filename))
 
 
 def delete_book_by_id(book_id: int) -> None:
