@@ -194,6 +194,16 @@ def clear_book_upload_flag(language, upload_id, filename):
     cache.delete(book_process_key(language, upload_id, filename))
 
 
+def list_book_upload_flags(language, upload_id):
+    """Return {filename: True|False} for every flag stored for a batch upload."""
+    prefix = book_process_key(language, upload_id, "").rstrip(":") + ":"
+    values = cache.get_many(cache.keys(f"{prefix}*"))
+    return {
+        key.removeprefix(prefix): value is True
+        for key, value in values.items()
+    }
+
+
 def delete_book_by_id(book_id: int) -> None:
     book = models.Book.objects.get(id=book_id)
 
