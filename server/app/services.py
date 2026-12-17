@@ -204,6 +204,16 @@ def list_book_upload_flags(language, upload_id):
     }
 
 
+def list_book_upload_batches() -> dict:
+    """Return {language: {upload_id: {filename: True|False}}} for every stored flag."""
+    batches = {}
+    for key, to_upload in cache.get_many(cache.keys("book_process:*")).items():
+        _, language, upload_id, filename = key.split(":", 3)
+        batches.setdefault(language, {}).setdefault(upload_id, {})[filename] = to_upload
+
+    return batches
+
+
 def delete_book_by_id(book_id: int) -> None:
     book = models.Book.objects.get(id=book_id)
 
