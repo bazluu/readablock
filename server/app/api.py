@@ -629,12 +629,6 @@ def upload_book(request, data: Form[schema.BookUploadSchema], file: UploadedFile
     # The uploader's new book is displayed in their dashboard.
     models.BookCollection.objects.create(user=user, book=book)
 
-    # Store sentence count on the book
-    try:
-        services.update_sentence_count(book, cache.get(f"{user.id}:{book.id}"))
-    except models.Book.DoesNotExist:
-        return Response({"error": "Book not found"}, status=404)
-
     return Response({"id": book.id, "message": "Book uploaded successfully"}, status=201)
 
 
