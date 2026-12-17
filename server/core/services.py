@@ -62,6 +62,9 @@ def send_verification_pin(user) -> None:
     """
     pin = generate_pin()
     cache.set(f"email_pin:{user.id}", pin, timeout=EMAIL_PIN_TIMEOUT)
+    # verify_email locks attempts after MAX_PIN_ATTEMPTS failures "until a
+    # resend", so issuing a fresh code must reset the guess counter.
+    cache.delete(f"email_pin_attempts:{user.id}")
 
     send_email(
         subject="Your Readablock verification code",
