@@ -194,22 +194,22 @@ def clear_book_upload_flag(language, upload_id, filename):
     cache.delete(book_process_key(language, upload_id, filename))
 
 
-def list_book_upload_flags(language, upload_id):
-    """Return {filename: True|False} for every flag stored for a batch upload."""
-    prefix = book_process_key(language, upload_id, "").rstrip(":") + ":"
-    values = cache.get_many(cache.keys(f"{prefix}*"))
-    return {
-        key.removeprefix(prefix): value is True
-        for key, value in values.items()
-    }
+def list_book_batch_upload_flags(language: str | None = None, to_upload: bool | None = None) -> dict:
+    """Return {language: {upload_id: {filename: True|False}}} for stored flags.
 
-
-def list_book_upload_batches() -> dict:
-    """Return {language: {upload_id: {filename: True|False}}} for every stored flag."""
+    Pass language to restrict to one language and/or to_upload to keep only
+    books flagged accordingly; None keeps all. Empty folders and languages
+    are omitted when filtering.
+    """
+    prefix = "book_process" if language is None else book_process_key(language, "", "")
+    prefix = prefix.rstrip(":") + ":"
     batches = {}
-    for key, to_upload in cache.get_many(cache.keys("book_process:*")).items():
-        _, language, upload_id, filename = key.split(":", 3)
-        batches.setdefault(language, {}).setdefault(upload_id, {})[filename] = to_upload
+    for key, value in cache.get_many(cache.keys(f"{prefix}*")).items():
+        flag = value is True
+        if to_upload is not None and flag is not to_upload:
+            continue
+        _, key_language, upload_id, filename = key.split(":", 3)
+        batches.setdefault(key_language, {}).setdefault(upload_id, {})[filename] = flag
 
     return batches
 
