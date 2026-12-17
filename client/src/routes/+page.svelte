@@ -371,7 +371,7 @@
 				<h4 class="font-display text-lg font-bold mb-4 footer-title">Company</h4>
 				<a href="#about" class="link link-hover">About</a>
 				<a href="#contact" class="link link-hover">Contact</a>
-				<a href="#privacy" class="link link-hover">Privacy</a>
+				<a href="/privacy" class="link link-hover">Privacy</a>
 				<a href="#terms" class="link link-hover">Terms</a>
 			</div>
 		</nav>
