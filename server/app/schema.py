@@ -79,6 +79,12 @@ class BookBatchFlagSchema(Schema):
     to_upload: bool
 
 
+class BookBatchFlagDeleteSchema(Schema):
+    language: str
+    upload_id: str
+    filename: str
+
+
 class FeedbackSchema(Schema):
     type: str
     body: str

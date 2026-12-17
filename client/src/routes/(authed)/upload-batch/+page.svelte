@@ -22,6 +22,10 @@
 	let loadingBatches = false;
 	let pollTimer = null;
 	let togglingFlags = [];
+	let deletingFlags = [];
+	let deleteDialog;
+	let deleteTarget = null;
+	let deleteError = '';
 
 	const POLL_INTERVAL_MS = 5000;
 
@@ -231,6 +235,47 @@
 	onDestroy(() => {
 		if (pollTimer) clearInterval(pollTimer);
 	});
+
+	async function deleteBookFlag(lang, folder, filename) {
+		const key = `${folder}/${filename}`;
+		if (deletingFlags.includes(key)) return false;
+
+		errorMessage = '';
+		deletingFlags = [...deletingFlags, key];
+		try {
+			const response = await fetch(`${baseURL}/app/books/upload-batch/flag`, {
+				method: 'DELETE',
+				credentials: 'include',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ language: lang, upload_id: folder, filename })
+			});
+			if (response.ok) {
+				await loadBatches();
+				return true;
+			} else {
+				const data = await response.json().catch(() => ({}));
+				errorMessage = data.error || 'Failed to delete the flag.';
+			}
+		} catch (error) {
+			console.error('Flag delete error:', error);
+			errorMessage = 'Failed to delete the flag. Please try again.';
+		} finally {
+			deletingFlags = deletingFlags.filter((k) => k !== key);
+		}
+		return false;
+	}
+
+	async function confirmDelete() {
+		if (!deleteTarget) return;
+		const ok = await deleteBookFlag(deleteTarget.lang, deleteTarget.folder, deleteTarget.filename);
+		if (ok) {
+			deleteDialog?.close();
+			deleteTarget = null;
+			deleteError = '';
+		} else {
+			deleteError = errorMessage || 'Failed to delete the flag.';
+		}
+	}
 
 	async function handleSubmit(e) {
 		e.preventDefault();
@@ -857,6 +902,36 @@
 																		{pending ? 'pending' : 'stopped'}
 																	</button>
 																{/if}
+																{#if deletingFlags.includes(`${folder}/${filename}`)}
+																	<span class="loading loading-spinner loading-xs shrink-0"></span>
+																{:else}
+																	<button
+																		type="button"
+																		class="btn btn-ghost btn-xs btn-circle shrink-0"
+																		title="Delete this flag"
+																		aria-label="Delete flag for {filename}"
+																		on:click={() => {
+																			deleteTarget = { lang, folder, filename };
+																			deleteError = '';
+																			deleteDialog?.showModal();
+																		}}
+																	>
+																		<svg
+																			xmlns="http://www.w3.org/2000/svg"
+																			class="h-3 w-3"
+																			fill="none"
+																			viewBox="0 0 24 24"
+																			stroke="currentColor"
+																		>
+																			<path
+																				stroke-linecap="round"
+																				stroke-linejoin="round"
+																				stroke-width="2"
+																				d="M6 18L18 6M6 6l12 12"
+																			/>
+																		</svg>
+																	</button>
+																{/if}
 															</div>
 														{/each}
 													</div>
@@ -876,6 +951,38 @@
 			</div>
 		</div>
 	</div>
+
+	<!-- Delete flag confirmation -->
+	<dialog class="modal" bind:this={deleteDialog} on:close={() => (deleteTarget = null)}>
+		<div class="modal-box max-w-sm">
+			<h3 class="text-lg font-semibold">Delete flag?</h3>
+			<p class="py-2 text-sm text-base-content/80">
+				Delete the flag for
+				<span class="font-semibold" title={deleteTarget?.filename}>{deleteTarget?.filename}</span>
+				in <span class="font-semibold">{deleteTarget?.lang}/{deleteTarget?.folder}</span>? The file
+				stays in the bucket but won't be queued for ingestion.
+			</p>
+			{#if deleteError}
+				<p class="text-sm text-error">{deleteError}</p>
+			{/if}
+			<div class="modal-action">
+				<form method="dialog">
+					<button class="btn btn-ghost">Cancel</button>
+				</form>
+				<button class="btn btn-error" disabled={deletingFlags.length > 0} on:click={confirmDelete}>
+					{#if deletingFlags.length > 0}
+						<span class="loading loading-spinner loading-xs"></span>
+						Deleting...
+					{:else}
+						Delete
+					{/if}
+				</button>
+			</div>
+		</div>
+		<form method="dialog" class="modal-backdrop">
+			<button>close</button>
+		</form>
+	</dialog>
 </div>
 
 <style>
@@ -895,5 +1002,13 @@
 	   children explicitly. */
 	.pend-collapse > input:not(:checked) ~ .collapse-content * {
 		visibility: hidden;
+	}
+
+	/* Tailwind's preflight (button { background: transparent }) isn't applying
+	   in this app, so the native grey button face of the modal-backdrop's
+	   stretched close button paints an opaque sheet over the page. */
+	.modal-backdrop button {
+		background-color: transparent;
+		border: none;
 	}
 </style>

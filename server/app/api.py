@@ -859,6 +859,32 @@ def set_upload_batch_flag(request, data: schema.BookBatchFlagSchema):
     )
 
 
+@api.delete("/books/upload-batch/flag")
+def delete_upload_batch_flag(request, data: schema.BookBatchFlagDeleteSchema):
+    """Superuser removal of a batch book's pending flag."""
+    try:
+        user = User.objects.get(id=request.session["user_id"])
+    except (KeyError, User.DoesNotExist):
+        return Response({"error": "Authentication required"}, status=401)
+
+    if not user.is_superuser:
+        return Response({"error": "Superuser required"}, status=403)
+
+    if services.book_to_upload(data.language, data.upload_id, data.filename) is None:
+        return Response({"error": "No such flag"}, status=404)
+
+    services.clear_book_upload_flag(data.language, data.upload_id, data.filename)
+
+    return Response(
+        {
+            "language": data.language,
+            "upload_id": data.upload_id,
+            "filename": data.filename,
+            "deleted": True
+        }
+    )
+
+
 @api.post("/books/upload-content")
 def upload_book_content(request, data: schema.BookUploadContentSchema):
     try:
