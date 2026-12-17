@@ -51,7 +51,7 @@
 </svelte:head>
 
 <div class="w-full min-h-screen bg-base-100 text-base-content font-serif overflow-x-hidden">
-	<div class="max-w-3xl mx-auto px-8 py-20">
+	<div class="max-w-3xl mx-auto px-4 sm:px-8 py-12 sm:py-20">
 		<button
 			onclick={() => goto('/')}
 			class="btn btn-ghost btn-sm gap-2 mb-12 -ml-2 text-base-content/60"
@@ -60,12 +60,14 @@
 			Back to home
 		</button>
 
-		<h1 class="font-display text-5xl md:text-6xl font-bold leading-tight mb-4">Privacy Policy</h1>
+		<h1 class="font-display text-4xl sm:text-5xl md:text-6xl font-bold leading-tight mb-4">
+			Privacy Policy
+		</h1>
 		<p class="text-base-content/50 text-lg mb-12">Last updated: December 17, 2026</p>
 
 		<div class="card bg-base-200 border-4 border-primary mb-16 animate-fadeInUp">
-			<div class="card-body p-10 flex-row items-start gap-6">
-				<ShieldCheck class="w-12 h-12 text-primary shrink-0" />
+			<div class="card-body p-6 sm:p-10 flex-col sm:flex-row items-start gap-4 sm:gap-6">
+				<ShieldCheck class="w-10 h-10 sm:w-12 sm:h-12 text-primary shrink-0" />
 				<div>
 					<h2 class="font-display text-2xl md:text-3xl font-bold mb-3">Our Promise</h2>
 					<p class="text-lg leading-relaxed text-base-content/70">
@@ -80,7 +82,7 @@
 		<div class="flex flex-col gap-10">
 			{#each sections as section}
 				<section class="card bg-base-200 border-4 border-base-300">
-					<div class="card-body p-10">
+					<div class="card-body p-6 sm:p-10">
 						<h3 class="font-display text-2xl font-bold mb-5">{section.title}</h3>
 						<ul class="flex flex-col gap-3">
 							{#each section.items as item}
@@ -95,7 +97,7 @@
 			{/each}
 
 			<section class="card bg-base-200 border-4 border-base-300">
-				<div class="card-body p-10">
+				<div class="card-body p-6 sm:p-10">
 					<h3 class="font-display text-2xl font-bold mb-5">Contact</h3>
 					<p class="text-base-content/70 leading-relaxed">
 						Questions about this policy or your data? Contact us at
