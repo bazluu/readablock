@@ -194,6 +194,19 @@ def clear_book_upload_flag(language, upload_id, filename):
     cache.delete(book_process_key(language, upload_id, filename))
 
 
+def set_book_upload_flag(language, upload_id, filename, to_upload: bool) -> bool:
+    """Change a stored batch book flag (True = pending).
+
+    Returns False when no flag exists for the file (e.g. wrong ids).
+    """
+    key = book_process_key(language, upload_id, filename)
+    if cache.get(key) is None:
+        return False
+
+    cache.set(key, to_upload, timeout=None)  # flags live until the batch folder is cleared out
+    return True
+
+
 def list_book_batch_upload_flags(language: str | None = None, to_upload: bool | None = None) -> dict:
     """Return {language: {upload_id: {filename: True|False}}} for stored flags.
 

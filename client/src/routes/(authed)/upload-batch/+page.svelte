@@ -21,6 +21,7 @@
 	let uploadBatches = null;
 	let loadingBatches = false;
 	let pollTimer = null;
+	let togglingFlags = [];
 
 	const POLL_INTERVAL_MS = 5000;
 
@@ -193,6 +194,38 @@
 
 	function countBooks(folders) {
 		return Object.values(folders).reduce((n, books) => n + Object.keys(books).length, 0);
+	}
+
+	async function toggleBookFlag(lang, folder, filename, current) {
+		const key = `${folder}/${filename}`;
+		if (togglingFlags.includes(key)) return;
+
+		errorMessage = '';
+		togglingFlags = [...togglingFlags, key];
+		try {
+			const response = await fetch(`${baseURL}/app/books/upload-batch/flag`, {
+				method: 'POST',
+				credentials: 'include',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					language: lang,
+					upload_id: folder,
+					filename,
+					to_upload: !current
+				})
+			});
+			if (response.ok) {
+				await loadBatches();
+			} else {
+				const data = await response.json().catch(() => ({}));
+				errorMessage = data.error || 'Failed to update the flag.';
+			}
+		} catch (error) {
+			console.error('Flag toggle error:', error);
+			errorMessage = 'Failed to update the flag. Please try again.';
+		} finally {
+			togglingFlags = togglingFlags.filter((k) => k !== key);
+		}
 	}
 
 	onDestroy(() => {
@@ -810,10 +843,19 @@
 																class="flex items-center justify-between gap-2 py-1.5 pl-[18px] pr-0.5"
 															>
 																<span class="text-sm truncate" title={filename}>{filename}</span>
-																{#if pending}
-																	<span class="badge badge-success badge-xs shrink-0">pending</span>
+																{#if togglingFlags.includes(`${folder}/${filename}`)}
+																	<span class="loading loading-spinner loading-xs shrink-0"></span>
 																{:else}
-																	<span class="badge badge-warning badge-xs shrink-0">skipped</span>
+																	<button
+																		type="button"
+																		class="badge {pending
+																			? 'badge-success'
+																			: 'badge-warning'} badge-xs shrink-0 cursor-pointer hover:opacity-80"
+																		title="Click to mark as {pending ? 'stopped' : 'pending'}"
+																		on:click={() => toggleBookFlag(lang, folder, filename, pending)}
+																	>
+																		{pending ? 'pending' : 'stopped'}
+																	</button>
 																{/if}
 															</div>
 														{/each}

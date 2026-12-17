@@ -72,6 +72,13 @@ class TranslateTitleSchema(Schema):
     source: str
 
 
+class BookBatchFlagSchema(Schema):
+    language: str
+    upload_id: str
+    filename: str
+    to_upload: bool
+
+
 class FeedbackSchema(Schema):
     type: str
     body: str

@@ -835,6 +835,30 @@ def list_upload_batches(request, language: str | None = None, to_upload: bool | 
     return services.list_book_batch_upload_flags(language, to_upload)
 
 
+@api.post("/books/upload-batch/flag")
+def set_upload_batch_flag(request, data: schema.BookBatchFlagSchema):
+    """Superuser toggle of a batch book's pending flag."""
+    try:
+        user = User.objects.get(id=request.session["user_id"])
+    except (KeyError, User.DoesNotExist):
+        return Response({"error": "Authentication required"}, status=401)
+
+    if not user.is_superuser:
+        return Response({"error": "Superuser required"}, status=403)
+
+    if not services.set_book_upload_flag(data.language, data.upload_id, data.filename, data.to_upload):
+        return Response({"error": "No such flag"}, status=404)
+
+    return Response(
+        {
+            "language": data.language,
+            "upload_id": data.upload_id,
+            "filename": data.filename,
+            "to_upload": data.to_upload
+        }
+    )
+
+
 @api.post("/books/upload-content")
 def upload_book_content(request, data: schema.BookUploadContentSchema):
     try:
