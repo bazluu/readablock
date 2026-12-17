@@ -1,5 +1,5 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import { baseURL } from '$lib/state.svelte.js';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 
@@ -18,6 +18,11 @@
 	let results = null;
 	let isLoading = false;
 	let translatingFilenames = [];
+	let uploadBatches = null;
+	let loadingBatches = false;
+	let pollTimer = null;
+
+	const POLL_INTERVAL_MS = 5000;
 
 	$: fileNames = new Set(bookFiles.map((f) => f.name));
 	$: matchedCount = manifestEntries.filter((entry) => fileNames.has(entry.filename)).length;
@@ -46,6 +51,10 @@
 		} catch (error) {
 			console.error('Failed to load user data:', error);
 		}
+
+		if (isSuperuser) {
+			await loadBatches();
+		}
 	});
 
 	async function handleManifestChange(e) {
@@ -70,7 +79,8 @@
 			// Accept a bare array of entries or the object shape with a books array.
 			const entries = Array.isArray(parsed) ? parsed : parsed?.books;
 			if (!Array.isArray(entries) || entries.length === 0) {
-				errorMessage = 'Manifest must be a non-empty JSON array of books or an object with a books array';
+				errorMessage =
+					'Manifest must be a non-empty JSON array of books or an object with a books array';
 				e.target.value = '';
 				return;
 			}
@@ -158,6 +168,37 @@
 		document.getElementById('books-input').value = '';
 	}
 
+	async function loadBatches() {
+		loadingBatches = true;
+		try {
+			const response = await fetch(`${baseURL}/app/books/upload-batches`, {
+				credentials: 'include'
+			});
+			if (response.ok) {
+				uploadBatches = await response.json();
+			}
+		} catch (error) {
+			console.error('Failed to load upload batches:', error);
+		} finally {
+			loadingBatches = false;
+		}
+	}
+
+	// Keeps the panel live after a submit; never runs before the upload
+	// button is pressed, and stops when the page is left.
+	function startPolling() {
+		if (pollTimer) return;
+		pollTimer = setInterval(loadBatches, POLL_INTERVAL_MS);
+	}
+
+	function countBooks(folders) {
+		return Object.values(folders).reduce((n, books) => n + Object.keys(books).length, 0);
+	}
+
+	onDestroy(() => {
+		if (pollTimer) clearInterval(pollTimer);
+	});
+
 	async function handleSubmit(e) {
 		e.preventDefault();
 		errorMessage = '';
@@ -182,6 +223,7 @@
 		}
 
 		isLoading = true;
+		startPolling();
 
 		try {
 			// The edited entries become the manifest that lands in the bucket;
@@ -219,6 +261,7 @@
 				results = data;
 				clearManifest();
 				clearBooks();
+				loadBatches();
 			} else {
 				errorMessage = data.error || 'Batch upload failed. Please try again.';
 			}
@@ -243,7 +286,7 @@
 
 	<div class="flex items-center justify-center p-4">
 		<div class="card w-full max-w-7xl bg-base-200 border border-base-300">
-			<div class="card-body p-6 sm:p-8">
+			<div class="card-body p-6 sm:p-8 grid! gap-6! xl:grid-cols-3! items-start!">
 				{#if !isSuperuser}
 					<div class="alert alert-warning">
 						<svg
@@ -265,7 +308,7 @@
 				{:else}
 					<!-- Error Message -->
 					{#if errorMessage}
-						<div class="alert alert-error mb-4">
+						<div class="alert alert-error mb-4 xl:col-span-3">
 							<svg
 								xmlns="http://www.w3.org/2000/svg"
 								class="stroke-current shrink-0 h-6 w-6"
@@ -285,7 +328,7 @@
 
 					<!-- Success Message -->
 					{#if successMessage}
-						<div class="alert alert-success mb-4">
+						<div class="alert alert-success mb-4 xl:col-span-3">
 							<svg
 								xmlns="http://www.w3.org/2000/svg"
 								class="stroke-current shrink-0 h-6 w-6"
@@ -303,7 +346,7 @@
 						</div>
 					{/if}
 
-					<form on:submit={handleSubmit} class="space-y-4">
+					<form on:submit={handleSubmit} class="space-y-4 xl:col-span-2">
 						<!-- Language -->
 						<div class="form-control">
 							<label class="label" for="batch-language">
@@ -665,8 +708,150 @@
 							</button>
 						</div>
 					</form>
+
+					<!-- Pending batches -->
+					<div class="card bg-base-100 border border-base-300 self-start">
+						<div class="card-body p-4 gap-3">
+							<div class="flex items-center justify-between">
+								<h2 class="text-base font-semibold">Pending batches</h2>
+								<button
+									type="button"
+									class="btn btn-ghost btn-sm btn-circle"
+									on:click={loadBatches}
+									title="Refresh"
+									aria-label="Refresh pending batches"
+									disabled={loadingBatches}
+								>
+									{#if loadingBatches}
+										<span class="loading loading-spinner loading-xs"></span>
+									{:else}
+										<svg
+											xmlns="http://www.w3.org/2000/svg"
+											class="h-4 w-4"
+											fill="none"
+											viewBox="0 0 24 24"
+											stroke="currentColor"
+										>
+											<path
+												stroke-linecap="round"
+												stroke-linejoin="round"
+												stroke-width="2"
+												d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+											/>
+										</svg>
+									{/if}
+								</button>
+							</div>
+
+							{#if uploadBatches && Object.keys(uploadBatches).length > 0}
+								{#each Object.entries(uploadBatches) as [lang, folders]}
+									<div class="collapse pend-collapse rounded-lg bg-base-200/50">
+										<input type="checkbox" checked />
+										<div
+											class="collapse-title box-border min-h-0 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-base-content/60"
+										>
+											<div class="flex items-center gap-1.5">
+												<svg
+													xmlns="http://www.w3.org/2000/svg"
+													class="chevron h-3 w-3 shrink-0"
+													fill="none"
+													viewBox="0 0 24 24"
+													stroke="currentColor"
+												>
+													<path
+														stroke-linecap="round"
+														stroke-linejoin="round"
+														stroke-width="2"
+														d="M19 9l-7 7-7-7"
+													/>
+												</svg>
+												{lang}
+												<span class="ml-auto text-[10px] font-normal normal-case tracking-normal">
+													{countBooks(folders)}
+													{countBooks(folders) === 1 ? 'book' : 'books'}
+												</span>
+											</div>
+										</div>
+										<div class="collapse-content px-3 pb-3">
+											{#each Object.entries(folders) as [folder, books]}
+												<div
+													class="collapse pend-collapse box-border mt-1 rounded-lg border border-base-300 bg-base-100"
+												>
+													<input type="checkbox" checked />
+													<div class="collapse-title box-border min-h-0 px-3 py-1.5">
+														<div
+															class="flex items-center justify-between gap-2 text-xs text-base-content/60"
+														>
+															<span class="flex min-w-0 items-center gap-1.5">
+																<svg
+																	xmlns="http://www.w3.org/2000/svg"
+																	class="chevron h-3 w-3 shrink-0"
+																	fill="none"
+																	viewBox="0 0 24 24"
+																	stroke="currentColor"
+																>
+																	<path
+																		stroke-linecap="round"
+																		stroke-linejoin="round"
+																		stroke-width="2"
+																		d="M19 9l-7 7-7-7"
+																	/>
+																</svg>
+																<span class="truncate" title={folder}>{folder}</span>
+															</span>
+															<span class="shrink-0">
+																{Object.values(books).filter(Boolean).length} pending
+															</span>
+														</div>
+													</div>
+													<div class="collapse-content divide-y divide-base-300/40 px-3 pb-1 pt-0">
+														{#each Object.entries(books) as [filename, pending]}
+															<div
+																class="flex items-center justify-between gap-2 py-1.5 pl-[18px] pr-0.5"
+															>
+																<span class="text-sm truncate" title={filename}>{filename}</span>
+																{#if pending}
+																	<span class="badge badge-success badge-xs shrink-0">pending</span>
+																{:else}
+																	<span class="badge badge-warning badge-xs shrink-0">skipped</span>
+																{/if}
+															</div>
+														{/each}
+													</div>
+												</div>
+											{/each}
+										</div>
+									</div>
+								{/each}
+							{:else}
+								<p class="py-4 text-center text-sm text-base-content/60">
+									{loadingBatches ? 'Loading…' : 'No pending batch uploads.'}
+								</p>
+							{/if}
+						</div>
+					</div>
 				{/if}
 			</div>
 		</div>
 	</div>
 </div>
+
+<style>
+	/* Collapsed items point right; open ones point down. */
+	.pend-collapse .chevron {
+		transform: rotate(-90deg);
+		transition: transform 150ms ease;
+	}
+
+	.pend-collapse > input:checked ~ .collapse-title .chevron {
+		transform: rotate(0deg);
+	}
+
+	/* daisyUI hides a closed collapse with `visibility: hidden` on
+	   .collapse-content, but a nested .collapse sets `visibility: visible`
+	   on itself, so its top edge still pokes out. Hide the closed content's
+	   children explicitly. */
+	.pend-collapse > input:not(:checked) ~ .collapse-content * {
+		visibility: hidden;
+	}
+</style>
