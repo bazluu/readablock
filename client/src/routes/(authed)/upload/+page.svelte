@@ -199,7 +199,7 @@
 	<title>Upload Book — readablock</title>
 </svelte:head>
 
-<div class="min-h-screen bg-base-100">
+<div class="min-h-screen bg-base-100 pb-8">
 	<PageHeader title="Upload a Book" subtitle="Add a book to your library (.epub or paste text)" />
 
 	<div class="flex items-center justify-center p-4">

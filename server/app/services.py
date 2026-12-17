@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import date
 
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F
@@ -53,6 +54,17 @@ def convert_email_to_username(email: str, length: int = 6) -> str:
     username = email.split("@")[0] + "#" + random_string
 
     return username
+
+
+def requires_email_verification(user_id: int) -> bool:
+    """
+    Users must verify their email with a PIN after login or signup before
+    continuing. Superusers are exempt, like in billing.is_entitled.
+    """
+    if User.objects.filter(id=user_id, is_superuser=True).exists():
+        return False
+
+    return not UserMeta.objects.filter(user_id=user_id, email_verified=True).exists()
 
 
 def get_total_sentence_count(text: str) -> int:
@@ -154,6 +166,65 @@ def get_book_upload_path(instance, filename):
     ext = os.path.splitext(filename)[1].lower()
 
     return f"books/{uuid.uuid4()}{ext}"
+
+
+def book_process_key(language, upload_id, filename):
+    return f"book_process:{language}:{upload_id}:{filename}"
+
+
+def mark_book_to_upload(language, upload_id, filename, to_upload: bool):
+    """Mark a batch book file for ingestion (True) or skip it (False).
+
+    Called by the batch upload API for every stored file (True = pending).
+    """
+    cache.set(
+        book_process_key(language, upload_id, filename),
+        to_upload,
+        timeout=None,  # flags live until the batch folder is cleared out
+    )
+
+
+def book_to_upload(language, upload_id, filename):
+    """Return True/False for a batch book's flag, or None when none exists."""
+    value = cache.get(book_process_key(language, upload_id, filename))
+    return None if value is None else value is True
+
+
+def clear_book_upload_flag(language, upload_id, filename):
+    cache.delete(book_process_key(language, upload_id, filename))
+
+
+def set_book_upload_flag(language, upload_id, filename, to_upload: bool) -> bool:
+    """Change a stored batch book flag (True = pending).
+
+    Returns False when no flag exists for the file (e.g. wrong ids).
+    """
+    key = book_process_key(language, upload_id, filename)
+    if cache.get(key) is None:
+        return False
+
+    cache.set(key, to_upload, timeout=None)  # flags live until the batch folder is cleared out
+    return True
+
+
+def list_book_batch_upload_flags(language: str | None = None, to_upload: bool | None = None) -> dict:
+    """Return {language: {upload_id: {filename: True|False}}} for stored flags.
+
+    Pass language to restrict to one language and/or to_upload to keep only
+    books flagged accordingly; None keeps all. Empty folders and languages
+    are omitted when filtering.
+    """
+    prefix = "book_process" if language is None else book_process_key(language, "", "")
+    prefix = prefix.rstrip(":") + ":"
+    batches = {}
+    for key, value in cache.get_many(cache.keys(f"{prefix}*")).items():
+        flag = value is True
+        if to_upload is not None and flag is not to_upload:
+            continue
+        _, key_language, upload_id, filename = key.split(":", 3)
+        batches.setdefault(key_language, {}).setdefault(upload_id, {})[filename] = flag
+
+    return batches
 
 
 def delete_book_by_id(book_id: int) -> None:

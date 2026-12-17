@@ -58,6 +58,33 @@ class BookUploadContentSchema(Schema):
     reading_ease_score: float | None = None
 
 
+class BookBatchManifestEntry(Schema):
+    filename: str
+    name: str
+    name_eng: str
+    author: str | None = None
+    year: int | None = None
+    description: str | None = None
+
+
+class TranslateTitleSchema(Schema):
+    text: str
+    source: str
+
+
+class BookBatchFlagSchema(Schema):
+    language: str
+    upload_id: str
+    filename: str
+    to_upload: bool
+
+
+class BookBatchFlagDeleteSchema(Schema):
+    language: str
+    upload_id: str
+    filename: str
+
+
 class FeedbackSchema(Schema):
     type: str
     body: str
@@ -65,3 +92,7 @@ class FeedbackSchema(Schema):
 
 class WordGoalSchema(Schema):
     word_goal: int
+
+
+class EmailPinSchema(Schema):
+    pin: str

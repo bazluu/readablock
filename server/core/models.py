@@ -12,7 +12,7 @@ class UserMeta(models.Model):
         W2740 = 2740
 
     user = models.OneToOneField(User, on_delete=models.PROTECT)
-    verified = models.BooleanField(default=False)
+    email_verified = models.BooleanField(default=False)
     free_access = models.BooleanField(
         default=False,
         help_text="Grants full app access without a subscription."
