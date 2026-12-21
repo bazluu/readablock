@@ -118,6 +118,7 @@
 		<nav>
 			<a href="/" class="link link-hover">Home</a>
 			<a href="/privacy" class="link link-hover">Privacy</a>
+			<a href="/refunds" class="link link-hover">Refunds</a>
 		</nav>
 	</footer>
 	<div class="footer-center p-4 bg-base-200 text-base-content/50 text-center text-base">
