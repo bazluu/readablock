@@ -133,7 +133,7 @@
 	<!-- Hero Section -->
 	<section class="hero min-h-screen border-b-4 border-base-300">
 		<div class="hero-content flex-col lg:flex-row gap-12 max-w-7xl w-full py-16">
-			<div class="flex-1 space-y-8">
+			<div class="flex-1 space-y-8 px-6 md:px-12">
 				<h1
 					class="font-display text-6xl md:text-7xl lg:text-8xl font-bold leading-none tracking-tight"
 				>
