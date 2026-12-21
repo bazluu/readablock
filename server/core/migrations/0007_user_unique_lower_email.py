@@ -9,7 +9,12 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.RunSQL(
-            sql='CREATE UNIQUE INDEX "user_unique_lower_email" ON "auth_user" (LOWER("email"));',
+            # Partial index: multiple users with a blank email are allowed
+            # (LOWER('') would otherwise collide on one shared value).
+            sql=(
+                'CREATE UNIQUE INDEX "user_unique_lower_email" '
+                'ON "auth_user" (LOWER("email")) WHERE "email" <> \'\';'
+            ),
             reverse_sql='DROP INDEX "user_unique_lower_email";',
         ),
     ]
