@@ -372,6 +372,7 @@
 				<a href="#about" class="link link-hover">About</a>
 				<a href="#contact" class="link link-hover">Contact</a>
 				<a href="/privacy" class="link link-hover">Privacy</a>
+				<a href="/refunds" class="link link-hover">Refunds</a>
 				<a href="#terms" class="link link-hover">Terms</a>
 			</div>
 		</nav>

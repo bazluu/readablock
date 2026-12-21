@@ -1,13 +1,15 @@
-FROM python:3.14-alpine
+FROM python:3.15-slim
 
 WORKDIR /app
 
 COPY requirements.txt .
 
-RUN apk add --no-cache build-base cmake openssl-dev postgresql-dev libpq file \
-  && pip install --no-cache-dir -r requirements.txt psycopg2==2.9.10 gunicorn \
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends build-essential cmake libssl-dev libpq-dev libpq5 file \
+  && pip install --no-cache-dir -r requirements.txt psycopg2==2.9.13 gunicorn \
   && python -m nltk.downloader punkt punkt_tab \
-  && apk del build-base cmake openssl-dev postgresql-dev
+  && apt-get purge -y --auto-remove build-essential cmake libssl-dev libpq-dev \
+  && rm -rf /var/lib/apt/lists/*
 
 COPY . .
 
