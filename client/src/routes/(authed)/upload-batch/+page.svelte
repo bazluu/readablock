@@ -34,6 +34,60 @@
 	$: unmatchedFiles = bookFiles.filter((f) => !manifestEntries.some((e) => e.filename === f.name));
 	$: rowsValid = manifestEntries.every((e) => e.name?.trim() && e.name_eng?.trim());
 
+	// On hover, scroll truncated (overflowing) text back and forth like a sign.
+	// The distance depends on the text, so it is measured in JS and animated
+	// on the inner span (transforming the clipped span itself would let the
+	// text escape its container).
+	function marqueeOnHover(node) {
+		let anim = null;
+
+		function start() {
+			const inner = node.firstElementChild;
+			const distance = node.scrollWidth - node.clientWidth;
+			if (!inner || distance <= 0) return;
+			const travel = Math.max(600, (distance / 40) * 1000); // ~40 px/s
+			const lead = 500;
+			const hold = 1200;
+			const total = travel * 2 + lead + hold;
+			anim = inner.animate(
+				[
+					{ transform: 'translateX(0)', easing: 'ease-in-out' },
+					{ transform: 'translateX(0)', offset: lead / total, easing: 'ease-in-out' },
+					{
+						transform: `translateX(${-distance}px)`,
+						offset: (lead + travel) / total,
+						easing: 'ease-in-out'
+					},
+					{
+						transform: `translateX(${-distance}px)`,
+						offset: (lead + travel + hold) / total,
+						easing: 'ease-in-out'
+					},
+					{ transform: 'translateX(0)' }
+				],
+				{ duration: total, iterations: Infinity }
+			);
+			node.classList.add('marqueeing');
+		}
+
+		function stop() {
+			anim?.cancel();
+			anim = null;
+			node.classList.remove('marqueeing');
+		}
+
+		node.addEventListener('mouseenter', start);
+		node.addEventListener('mouseleave', stop);
+
+		return {
+			destroy() {
+				stop();
+				node.removeEventListener('mouseenter', start);
+				node.removeEventListener('mouseleave', stop);
+			}
+		};
+	}
+
 	onMount(async () => {
 		try {
 			const response = await fetch(`${baseURL}/app/supported-languages`, {
@@ -367,7 +421,7 @@
 	/>
 
 	<div class="flex items-center justify-center p-4">
-		<div class="card w-full max-w-7xl bg-base-200 border border-base-300">
+		<div class="card w-full max-w-[1800px] bg-base-200 border border-base-300">
 			<div class="card-body p-6 sm:p-8 grid! gap-6! xl:grid-cols-3! items-start!">
 				{#if !isSuperuser}
 					<div class="alert alert-warning">
@@ -792,7 +846,7 @@
 					</form>
 
 					<!-- Pending batches -->
-					<div class="card bg-base-100 border border-base-300 self-start">
+					<div class="card bg-base-100 border border-base-300 self-start min-w-0">
 						<div class="card-body p-4 gap-3">
 							<div class="flex items-center justify-between">
 								<h2 class="text-base font-semibold">Pending batches</h2>
@@ -891,15 +945,21 @@
 															<div
 																class="flex items-center justify-between gap-2 py-1.5 pl-[18px] pr-0.5"
 															>
-																<span class="text-sm truncate" title={filename}>{filename}</span>
+																<span
+																class="trunc-scroll text-sm truncate"
+																title={filename}
+																use:marqueeOnHover
+															>
+																<span class="trunc-scroll-inner">{filename}</span>
+															</span>
 																{#if togglingFlags.includes(`${folder}/${filename}`)}
-																	<span class="loading loading-spinner loading-xs shrink-0"></span>
+																	<span class="loading loading-spinner loading-xs ml-auto shrink-0"></span>
 																{:else}
 																	<button
 																		type="button"
 																		class="badge {pending
 																			? 'badge-success'
-																			: 'badge-warning'} badge-xs shrink-0 cursor-pointer hover:opacity-80"
+																			: 'badge-warning'} badge-xs ml-auto shrink-0 cursor-pointer hover:opacity-80"
 																		title="Click to mark as {pending ? 'stopped' : 'pending'}"
 																		on:click={() => toggleBookFlag(lang, folder, filename, pending)}
 																	>
@@ -994,6 +1054,23 @@
 	.pend-collapse .chevron {
 		transform: rotate(-90deg);
 		transition: transform 150ms ease;
+	}
+
+	/* .collapse lays its children in an implicit auto-sized grid column that
+	   refuses to shrink below the nowrap filenames, so long names overflow
+	   (clipped) instead of truncating. Let the column shrink. */
+	.pend-collapse {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	/* The marquee action translates the inner span; the ellipsis would sit on
+	   top of the scrolling text, so drop it while scrolling. */
+	.trunc-scroll-inner {
+		display: inline-block;
+	}
+
+	.trunc-scroll.marqueeing {
+		text-overflow: clip;
 	}
 
 	.pend-collapse > input:checked ~ .collapse-title .chevron {
