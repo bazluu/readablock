@@ -826,10 +826,6 @@ def list_upload_batches(request, language: str | None = None, to_upload: bool | 
     if not user.is_superuser:
         return Response({"error": "Superuser required"}, status=403)
 
-    print("+++++++++++++++++++++++++++++++")
-    print(services.list_book_batch_upload_files())
-    print("+++++++++++++++++++++++++++++++")
-
     batches = {}
     for language_key, folders in services.list_book_batch_upload_files(language).items():
         for upload_id, filenames in folders.items():
