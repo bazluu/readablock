@@ -165,12 +165,16 @@
 
 	function clearManifest() {
 		manifestEntries = [];
-		document.getElementById('manifest-input').value = '';
+		// The input only exists while no entries are loaded; when entries were
+		// just cleared it remounts empty on the next tick anyway.
+		const input = document.getElementById('manifest-input');
+		if (input) input.value = '';
 	}
 
 	function clearBooks() {
 		bookFiles = [];
-		document.getElementById('books-input').value = '';
+		const input = document.getElementById('books-input');
+		if (input) input.value = '';
 	}
 
 	async function loadBatches() {
