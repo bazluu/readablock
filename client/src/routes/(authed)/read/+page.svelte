@@ -349,10 +349,7 @@
 	</style>
 </svelte:head>
 
-<div
-	class="h-dvh overflow-y-auto bg-base-100 text-base-content p-4"
-	bind:this={pageContainer}
->
+<div class="h-dvh overflow-y-auto bg-base-100 text-base-content" bind:this={pageContainer}>
 	{#if isLoading}
 		<div class="flex justify-center items-center h-64">
 			<p class="text-lg">Loading sentences...</p>

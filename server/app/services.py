@@ -9,6 +9,7 @@ from datetime import date
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache
+from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import F
 
@@ -195,34 +196,47 @@ def clear_book_upload_flag(language, upload_id, filename):
 
 
 def set_book_upload_flag(language, upload_id, filename, to_upload: bool) -> bool:
-    """Change a stored batch book flag (True = pending).
+    """Change a batch book's flag (True = pending).
 
-    Returns False when no flag exists for the file (e.g. wrong ids).
+    The flag is created when none exists: the listing is driven by the
+    bucket's file structure, so flag-less files still show up and can be
+    queued manually.
     """
-    key = book_process_key(language, upload_id, filename)
-    if cache.get(key) is None:
-        return False
+    cache.set(book_process_key(language, upload_id, filename), to_upload, timeout=None)
 
-    cache.set(key, to_upload, timeout=None)  # flags live until the batch folder is cleared out
     return True
 
 
-def list_book_batch_upload_flags(language: str | None = None, to_upload: bool | None = None) -> dict:
-    """Return {language: {upload_id: {filename: True|False}}} for stored flags.
+def list_book_batch_upload_files(language: str | None = None) -> dict:
+    """Return {language: {upload_id: [filenames]}} for the book files stored
+    in the bucket under uploads/{language}/{upload_id}/. manifest.json is not
+    a book and never listed.
 
-    Pass language to restrict to one language and/or to_upload to keep only
-    books flagged accordingly; None keeps all. Empty folders and languages
-    are omitted when filtering.
+    Pass language to restrict to one language. Empty folders and languages
+    are omitted.
     """
-    prefix = "book_process" if language is None else book_process_key(language, "", "")
-    prefix = prefix.rstrip(":") + ":"
+    try:
+        languages = [language] if language else default_storage.listdir("uploads")[0]
+    except FileNotFoundError:
+        return {}
+
     batches = {}
-    for key, value in cache.get_many(cache.keys(f"{prefix}*")).items():
-        flag = value is True
-        if to_upload is not None and flag is not to_upload:
+    for key_language in sorted(languages):
+        try:
+            folders, _ = default_storage.listdir(f"uploads/{key_language}")
+        except FileNotFoundError:
             continue
-        _, key_language, upload_id, filename = key.split(":", 3)
-        batches.setdefault(key_language, {}).setdefault(upload_id, {})[filename] = flag
+
+        for upload_id in sorted(folders):
+            try:
+                _, filenames = default_storage.listdir(f"uploads/{key_language}/{upload_id}")
+            except FileNotFoundError:
+                continue
+
+            filenames = [name for name in sorted(filenames) if name != "manifest.json"]
+
+            if filenames:
+                batches.setdefault(key_language, {})[upload_id] = filenames
 
     return batches
 

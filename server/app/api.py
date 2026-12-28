@@ -813,7 +813,7 @@ def upload_books_batch(
 
 
 @api.get("/books/upload-batches")
-def list_upload_batches(request, language: str | None = None, to_upload: bool | None = None):
+def list_upload_batches(request, language: str | None = None, to_upload: bool | None = None) -> dict:
     """
     Superuser view of the batch upload flags:
     {language: {folder: {filename: pending}}}, filterable by language and flag.
@@ -826,7 +826,22 @@ def list_upload_batches(request, language: str | None = None, to_upload: bool | 
     if not user.is_superuser:
         return Response({"error": "Superuser required"}, status=403)
 
-    return services.list_book_batch_upload_flags(language, to_upload)
+    batches = {}
+    for language_key, folders in services.list_book_batch_upload_files(language).items():
+        for upload_id, filenames in folders.items():
+            for filename in filenames:
+                flag = services.book_to_upload(language_key, upload_id, filename)
+
+                if flag is None:
+                    services.mark_book_to_upload(language_key, upload_id, filename, False)
+                    flag = False
+
+                if to_upload is not None and flag is not to_upload:
+                    continue
+
+                batches.setdefault(language_key, {}).setdefault(upload_id, {})[filename] = flag
+
+    return batches
 
 
 @api.post("/books/upload-batch/flag")
