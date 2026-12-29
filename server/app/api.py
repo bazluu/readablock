@@ -4,6 +4,7 @@ from django.db.models import F, Q
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db import IntegrityError
 from django.http import FileResponse
 from django.utils import timezone
 
@@ -65,38 +66,32 @@ def login(request, data: schema.LoginSchema):
         return Response({"message": "Invalid password"}, status=401)
 
 
-# @api.post("/signup/")
-# def signup(request, data: schema.SignupSchema):
-#     if User.objects.filter(email=data.email).exists():
-#         return Response({"message": "Unable to create account"}, status=500)
-#
-#     try:
-#         username = services.convert_email_to_username(data.email)
-#     except Exception as error:
-#         print(error)
-#         username = data.email
-#
-#     try:
-#         auth_user = User(username=username, email=data.email)
-#         auth_user.set_password(data.password)
-#         auth_user.save()
-#
-#         core_models.UserMeta.objects.create(user=auth_user)
-#     except Exception as error:
-#         print(error)
-#         return Response({"message": "Unable to create account"}, status=500)
-#
-#     request.session["user_id"] = auth_user.id
-#
-#     if services.requires_email_verification(auth_user.id):
-#         try:
-#             core_services.send_verification_pin(auth_user)
-#         except core_services.MailerSendError as error:
-#             print(f"Failed to send verification email: {error}")
-#
-#         return Response({"message": "Login successful", "email_verified": False}, status=200)
-#
-#     return Response({"message": "Login successful", "email_verified": True}, status=200)
+@api.post("/signup/")
+def signup(request, data: schema.SignupSchema):
+    # Deliberately vague: do not reveal whether the address is taken.
+    if User.objects.filter(email__iexact=data.email).exists():
+        return Response({"message": "Unable to create account"}, status=400)
+
+    username = services.convert_email_to_username(data.email)
+
+    try:
+        auth_user = User.objects.create_user(
+            username=username, email=data.email, password=data.password
+        )
+    except IntegrityError:
+        return Response({"message": "Unable to create account"}, status=400)
+
+    core_models.UserMeta.objects.create(user=auth_user)
+    request.session["user_id"] = auth_user.id
+
+    # New accounts are always unverified. A MailerSend failure leaves the
+    # session valid, so the user can retry via the resend endpoint.
+    try:
+        core_services.send_verification_pin(auth_user)
+    except core_services.MailerSendError as error:
+        print(f"Failed to send verification email: {error}")
+
+    return Response({"message": "Signup successful", "email_verified": False}, status=200)
 
 
 @api.post("/logout/")
