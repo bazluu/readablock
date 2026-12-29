@@ -51,13 +51,8 @@ def login(request, data: schema.LoginSchema):
         request.session["user_id"] = auth_user.id
 
         if services.requires_email_verification(auth_user.id):
-            try:
-                core_services.send_verification_pin(auth_user)
-            except core_services.MailerSendError as error:
-                # The session is still valid, so the user can retry via the
-                # resend endpoint once MailerSend is reachable again.
-                print(f"Failed to send verification email: {error}")
-
+            # No PIN sent here: the verify view requests one when it loads,
+            # so login and the view don't both trigger an email.
             return Response({"message": "Login successful", "email_verified": False}, status=200)
 
         return Response({"message": "Login successful", "email_verified": True}, status=200)
@@ -84,13 +79,7 @@ def signup(request, data: schema.SignupSchema):
     core_models.UserMeta.objects.create(user=auth_user)
     request.session["user_id"] = auth_user.id
 
-    # New accounts are always unverified. A MailerSend failure leaves the
-    # session valid, so the user can retry via the resend endpoint.
-    try:
-        core_services.send_verification_pin(auth_user)
-    except core_services.MailerSendError as error:
-        print(f"Failed to send verification email: {error}")
-
+    # The verify view sends the PIN when it loads, so signup doesn't.
     return Response({"message": "Signup successful", "email_verified": False}, status=200)
 
 
@@ -112,9 +101,7 @@ def user(request):
                 "username": user.username,
                 "email": user.email,
                 "is_superuser": user.is_superuser,
-                "email_verified": core_models.UserMeta.objects.filter(
-                    user=user, email_verified=True
-                ).exists(),
+                "email_verified": not services.requires_email_verification(user.id),
             },
             status=200,
         )
