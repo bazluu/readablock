@@ -51,8 +51,13 @@ def login(request, data: schema.LoginSchema):
         request.session["user_id"] = auth_user.id
 
         if services.requires_email_verification(auth_user.id):
-            # No PIN sent here: the verify view requests one when it loads,
-            # so login and the view don't both trigger an email.
+            try:
+                core_services.send_verification_pin(auth_user)
+            except core_services.MailerSendError as error:
+                # The session is still valid, so the user can retry via the
+                # resend button if the code never arrives.
+                print(f"Failed to send verification email: {error}")
+
             return Response({"message": "Login successful", "email_verified": False}, status=200)
 
         return Response({"message": "Login successful", "email_verified": True}, status=200)
@@ -79,7 +84,14 @@ def signup(request, data: schema.SignupSchema):
     core_models.UserMeta.objects.create(user=auth_user)
     request.session["user_id"] = auth_user.id
 
-    # The verify view sends the PIN when it loads, so signup doesn't.
+    # The PIN email goes out here, not when the verify view loads, so a page
+    # reload never triggers a send. If MailerSend fails the session is still
+    # valid; the user can retry with the resend button.
+    try:
+        core_services.send_verification_pin(auth_user)
+    except core_services.MailerSendError as error:
+        print(f"Failed to send verification email: {error}")
+
     return Response({"message": "Signup successful", "email_verified": False}, status=200)
 
 

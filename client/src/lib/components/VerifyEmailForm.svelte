@@ -81,10 +81,6 @@
 	}
 
 	async function handleResendPin() {
-		return sendPin(true);
-	}
-
-	async function sendPin(isResend = false) {
 		errorMessage = '';
 		isLoading = true;
 
@@ -97,13 +93,7 @@
 			const data = await response.json();
 
 			if (response.ok) {
-				if (data.resent === false) {
-					successMessage = `A code was recently sent to ${email}. It's valid for 10 minutes.`;
-				} else {
-					successMessage = isResend
-						? `We sent a new code to ${email}.`
-						: `We sent a code to ${email}.`;
-				}
+				successMessage = `We sent a new code to ${email}.`;
 			} else {
 				errorMessage = data.error;
 			}
@@ -114,15 +104,6 @@
 			isLoading = false;
 		}
 	}
-
-	// Arriving at the view does not guarantee a code was sent (e.g. an old
-	// session landing here via the redirect, not a fresh login/signup), so
-	// request one on load.
-	$effect(() => {
-		if (email) {
-			sendPin(false);
-		}
-	});
 </script>
 
 {#if errorMessage}
