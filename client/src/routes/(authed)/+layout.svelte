@@ -14,6 +14,13 @@
 				credentials: 'include'
 			});
 			if (response.ok) {
+				const data = await response.json();
+
+				if (data.email_verified === false) {
+					goto('/verify');
+					return;
+				}
+
 				authed = true;
 
 				const status = await fetch(`${baseURL}/billing/status/`, {
