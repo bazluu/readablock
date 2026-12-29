@@ -43,10 +43,10 @@
 			}
 		} else if (e.key === 'ArrowLeft') {
 			e.preventDefault();
-			focusCell(index - 1, false);
+			focusCell(index - 1);
 		} else if (e.key === 'ArrowRight') {
 			e.preventDefault();
-			focusCell(index + 1, false);
+			focusCell(index + 1);
 		}
 	}
 
