@@ -3,10 +3,52 @@
 
 	let { email = '', onsuccess } = $props();
 
-	let pin = $state('');
+	const PIN_LENGTH = 6;
+	let digits = $state(Array(PIN_LENGTH).fill(''));
+	let cells = [];
+
+	let pin = $derived(digits.join(''));
 	let errorMessage = $state('');
 	let successMessage = $state('');
 	let isLoading = $state(false);
+
+	function focusCell(index, select = true) {
+		const cell = cells[Math.max(0, Math.min(index, PIN_LENGTH - 1))];
+		cell?.focus();
+		if (select) cell?.select();
+	}
+
+	function handleCellInput(index, e) {
+		const chars = e.target.value.replace(/\D/g, '').split('');
+		if (chars.length === 0) {
+			digits[index] = '';
+			cells[index].value = '';
+			return;
+		}
+		for (let i = 0; i < chars.length && index + i < PIN_LENGTH; i++) {
+			digits[index + i] = chars[i];
+			cells[index + i].value = chars[i];
+		}
+		focusCell(index + chars.length);
+	}
+
+	function handleCellKeydown(index, e) {
+		if (e.key === 'Backspace') {
+			e.preventDefault();
+			const target = digits[index] ? index : index - 1;
+			if (target >= 0) {
+				digits[target] = '';
+				cells[target].value = '';
+				focusCell(target, false);
+			}
+		} else if (e.key === 'ArrowLeft') {
+			e.preventDefault();
+			focusCell(index - 1, false);
+		} else if (e.key === 'ArrowRight') {
+			e.preventDefault();
+			focusCell(index + 1, false);
+		}
+	}
 
 	async function handleVerifyPin(e) {
 		e.preventDefault();
@@ -55,9 +97,13 @@
 			const data = await response.json();
 
 			if (response.ok) {
-				successMessage = isResend
-					? `We sent a new code to ${email}.`
-					: `We sent a code to ${email}.`;
+				if (data.resent === false) {
+					successMessage = `A code was recently sent to ${email}. It's valid for 10 minutes.`;
+				} else {
+					successMessage = isResend
+						? `We sent a new code to ${email}.`
+						: `We sent a code to ${email}.`;
+				}
 			} else {
 				errorMessage = data.error;
 			}
@@ -77,7 +123,6 @@
 			sendPin(false);
 		}
 	});
-
 </script>
 
 {#if errorMessage}
@@ -120,29 +165,27 @@
 
 <form on:submit={handleVerifyPin} class="space-y-4">
 	<div class="form-control">
-		<label class="label" for="pin">
-			<span class="label-text">Verification code</span>
-		</label>
-		<input
-			id="pin"
-			type="text"
-			inputmode="numeric"
-			autocomplete="one-time-code"
-			placeholder="000000"
-			maxlength="6"
-			class="input input-bordered w-full box-border text-center text-2xl tracking-[0.5em]"
-			bind:value={pin}
-			disabled={isLoading}
-			required
-		/>
+		<div class="flex justify-center gap-2">
+			{#each digits as _, i}
+				<input
+					id={`pin-${i}`}
+					bind:this={cells[i]}
+					type="text"
+					inputmode="numeric"
+					autocomplete={i === 0 ? 'one-time-code' : 'off'}
+					placeholder="0"
+					aria-label={`Digit ${i + 1} of ${PIN_LENGTH}`}
+					class="input input-bordered h-12 w-12 px-0 text-center text-2xl focus:placeholder:opacity-0"
+					disabled={isLoading}
+					on:input={(e) => handleCellInput(i, e)}
+					on:keydown={(e) => handleCellKeydown(i, e)}
+				/>
+			{/each}
+		</div>
 	</div>
 
 	<div class="form-control mt-6">
-		<button
-			type="submit"
-			class="btn btn-primary w-full"
-			disabled={isLoading || pin.length !== 6}
-		>
+		<button type="submit" class="btn btn-primary w-full" disabled={isLoading || pin.length !== 6}>
 			{#if isLoading}
 				<span class="loading loading-spinner"></span>
 				Verifying...
