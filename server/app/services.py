@@ -60,11 +60,8 @@ def convert_email_to_username(email: str, length: int = 6) -> str:
 def requires_email_verification(user_id: int) -> bool:
     """
     Users must verify their email with a PIN after login or signup before
-    continuing. Superusers are exempt, like in billing.is_entitled.
+    continuing.
     """
-    if User.objects.filter(id=user_id, is_superuser=True).exists():
-        return False
-
     return not UserMeta.objects.filter(user_id=user_id, email_verified=True).exists()
 
 
