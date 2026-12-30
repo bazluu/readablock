@@ -27,6 +27,9 @@
 
 	function handleAuthSuccess(data, email) {
 		if (data.email_verified === false) {
+			// The server emailed a code; mark it so the verify view does not
+			// send another one on arrival.
+			sessionStorage.setItem('verificationEmailSent', '1');
 			goto('/verify');
 		} else {
 			successMessage = data.message;

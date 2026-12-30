@@ -81,6 +81,10 @@
 	}
 
 	async function handleResendPin() {
+		return sendCode(true);
+	}
+
+	async function sendCode(isResend = false) {
 		errorMessage = '';
 		isLoading = true;
 
@@ -93,7 +97,9 @@
 			const data = await response.json();
 
 			if (response.ok) {
-				successMessage = `We sent a new code to ${email}.`;
+				successMessage = isResend
+					? `We sent a new code to ${email}.`
+					: `We sent a code to ${email}.`;
 			} else {
 				errorMessage = data.error;
 			}
@@ -104,6 +110,19 @@
 			isLoading = false;
 		}
 	}
+
+	// First visit in this tab session requests a code — covers arrivals that
+	// skipped login/signup (e.g. an old session), where none was emailed.
+	// Login/signup mark the flag themselves (they already sent one), and
+	// sessionStorage survives reloads, so every path stays at one email.
+	$effect(() => {
+		if (!email || sessionStorage.getItem('verificationEmailSent')) {
+			return;
+		}
+
+		sessionStorage.setItem('verificationEmailSent', '1');
+		sendCode(false);
+	});
 </script>
 
 {#if errorMessage}
