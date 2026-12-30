@@ -27,7 +27,7 @@ GOOGLE_TTS_API_KEY = os.getenv("GOOGLE_TTS_API_KEY")
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
 # Where Paystack sends the user after checkout. The client reads the
 # ?reference= param there and calls /billing/verify/ to confirm the payment.
-PAYSTACK_CALLBACK_URL = os.getenv("PAYSTACK_CALLBACK_URL") or "http://127.0.0.1:5173/billing"
+PAYSTACK_CALLBACK_URL = os.getenv("PAYSTACK_CALLBACK_URL")
 MAILERSEND_API_KEY = os.getenv("MAILERSEND_API_KEY")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@readablock.com")
 
@@ -72,6 +72,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "app.middleware.api_csrf_middleware",
     "app.middleware.email_verification_middleware",
 ]
 
