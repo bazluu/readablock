@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import { AlertCircle, Check } from 'lucide-svelte';
-	import { baseURL } from '$lib/state.svelte.js';
+	import { baseURL, csrfFetch } from '$lib/state.svelte.js';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 
 	const plans = [
@@ -57,13 +57,11 @@
 		error = null;
 		checkingOut = plan.code;
 		try {
-			const response = await fetch(`${baseURL}/billing/checkout`, {
+			const { response, data } = await csrfFetch(`${baseURL}/billing/checkout`, {
 				method: 'POST',
-				credentials: 'include',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ plan_code: plan.code })
 			});
-			const data = await parseJSON(response);
 			if (!response.ok) {
 				throw new Error(data.error || 'Could not start checkout');
 			}

@@ -1,5 +1,5 @@
 <script>
-	import { baseURL } from '$lib/state.svelte.js';
+	import { baseURL, csrfFetch } from '$lib/state.svelte.js';
 	import Modal from './Modal.svelte';
 
 	let { open = $bindable(false), onCancelled } = $props();
@@ -18,17 +18,7 @@
 		cancelling = true;
 		error = null;
 		try {
-			const response = await fetch(`${baseURL}/billing/cancel`, {
-				method: 'POST',
-				credentials: 'include'
-			});
-			const text = await response.text();
-			let data = {};
-			try {
-				data = JSON.parse(text);
-			} catch {
-				// Server errors can be plain-text tracebacks rather than JSON.
-			}
+			const { response, data } = await csrfFetch(`${baseURL}/billing/cancel`);
 			if (!response.ok) {
 				throw new Error(data.error || 'Failed to cancel subscription');
 			}

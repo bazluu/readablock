@@ -47,6 +47,15 @@ ALLOWED_HOSTS = [
     "webhooks.luca.cx",  # local dev tunnel via Pangolin
 ]
 
+# The SPA posts to this API from a different origin (Vite dev server in dev,
+# readablock.com in prod pointing at api.readablock.com), so Django's CSRF
+# Origin check must trust the page origins.
+CSRF_TRUSTED_ORIGINS = [
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "https://readablock.com",
+]
+
 
 # Application definition
 
