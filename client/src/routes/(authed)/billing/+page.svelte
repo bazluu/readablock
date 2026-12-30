@@ -57,7 +57,7 @@
 		error = null;
 		checkingOut = plan.code;
 		try {
-			const response = await fetch(`${baseURL}/billing/checkout/`, {
+			const response = await fetch(`${baseURL}/billing/checkout`, {
 				method: 'POST',
 				credentials: 'include',
 				headers: { 'Content-Type': 'application/json' },
@@ -84,7 +84,7 @@
 		verifying = true;
 		try {
 			const response = await fetch(
-				`${baseURL}/billing/verify/?reference=${encodeURIComponent(reference)}`,
+				`${baseURL}/billing/verify?reference=${encodeURIComponent(reference)}`,
 				{ credentials: 'include' }
 			);
 			const data = await parseJSON(response);

@@ -23,7 +23,7 @@
 
 				authed = true;
 
-				const status = await fetch(`${baseURL}/billing/status/`, {
+				const status = await fetch(`${baseURL}/billing/status`, {
 					credentials: 'include'
 				});
 				entitled = status.ok ? (await status.json()).entitled : false;
@@ -37,9 +37,15 @@
 		}
 	});
 
-	// Without a subscription the only page available is billing.
+	// Without a subscription the only pages available are billing and the
+	// subscription overview.
 	$effect(() => {
-		if (authed && entitled === false && !$page.url.pathname.startsWith('/billing')) {
+		if (
+			authed &&
+			entitled === false &&
+			!$page.url.pathname.startsWith('/billing') &&
+			!$page.url.pathname.startsWith('/subscription')
+		) {
 			goto('/billing');
 		}
 	});
@@ -49,7 +55,7 @@
 	<div class="min-h-screen bg-base-100 flex items-center justify-center">
 		<span class="loading loading-spinner loading-lg"></span>
 	</div>
-{:else if authed && (entitled || $page.url.pathname.startsWith('/billing'))}
+{:else if authed && (entitled || $page.url.pathname.startsWith('/billing') || $page.url.pathname.startsWith('/subscription'))}
 	{#if !$page.url.pathname.startsWith('/read')}
 		<Navbar />
 	{/if}

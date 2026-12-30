@@ -1,8 +1,5 @@
-import json
-
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.http import HttpResponse
 
 from ninja import NinjaAPI, Schema
 from ninja.responses import Response
@@ -20,16 +17,22 @@ class CheckoutSchema(Schema):
     plan_code: str
 
 
-@api.get("/status/")
+@api.get("/status")
 def billing_status(request):
     user_id = get_user_id(request)
     if user_id is None:
         return Response({"error": "Authentication required"}, status=401)
 
-    return Response({"entitled": services.is_entitled(user_id)}, status=200)
+    subscribed = models.Subscription.objects.filter(
+        user_id=user_id, status="active"
+    ).exists()
+
+    return Response(
+        {"entitled": services.is_entitled(user_id), "subscribed": subscribed}, status=200
+    )
 
 
-@api.post("/checkout/")
+@api.post("/checkout")
 def checkout(request, data: CheckoutSchema):
     user_id = get_user_id(request)
     if user_id is None:
@@ -61,7 +64,7 @@ def checkout(request, data: CheckoutSchema):
     )
 
 
-@api.get("/verify/")
+@api.get("/verify")
 def verify(request, reference: str):
     user_id = get_user_id(request)
     if user_id is None:
@@ -75,17 +78,55 @@ def verify(request, reference: str):
     return Response({"entitled": services.is_entitled(user_id), **result}, status=200)
 
 
-@api.post("/webhook/")
-def paystack_webhook(request):
-    if not services.is_valid_signature(request.body, request.headers.get("x-paystack-signature")):
-        return HttpResponse(status=401)
+@api.get("/subscription")
+def subscription(request):
+    user_id = get_user_id(request)
+    if user_id is None:
+        return Response({"error": "Authentication required"}, status=401)
+
+    subscription = (
+        models.Subscription.objects.filter(user_id=user_id)
+        .select_related("plan")
+        .order_by("-created_at")
+        .first()
+    )
+    if subscription is None:
+        return Response({"subscribed": False, "subscription": None}, status=200)
+
+    return Response(
+        {
+            "entitled": services.is_entitled(user_id),
+            "subscribed": subscription.status == "active",
+            "subscription": {
+                "plan": subscription.plan.name,
+                "amount": subscription.plan.amount,
+                "currency": subscription.plan.currency,
+                "interval": subscription.plan.interval,
+                "status": subscription.status,
+                "next_payment_at": subscription.next_payment_at,
+            },
+        },
+        status=200,
+    )
+
+
+@api.post("/cancel")
+def cancel(request):
+    user_id = get_user_id(request)
+    if user_id is None:
+        return Response({"error": "Authentication required"}, status=401)
+
+    subscription = models.Subscription.objects.filter(
+        user_id=user_id, status="active"
+    ).first()
+    if subscription is None:
+        return Response({"error": "No active subscription"}, status=404)
 
     try:
-        event, data = services.parse_event(request.body)
-    except (KeyError, json.JSONDecodeError):
-        return HttpResponse(status=400)
+        services.cancel_subscription(subscription)
+    except services.PaystackError as error:
+        return Response({"error": str(error)}, status=502)
 
-    # Always acknowledge with 200 so Paystack does not retry the event.
-    services.handle_event(event, data)
-
-    return HttpResponse(status=200)
+    return Response(
+        {"entitled": services.is_entitled(user_id), "subscribed": False}, status=200
+    )
