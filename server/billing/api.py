@@ -1,3 +1,5 @@
+import re
+
 from django.conf import settings
 from django.contrib.auth.models import User
 
@@ -7,6 +9,10 @@ from ninja.responses import Response
 from billing import models, services
 
 api = NinjaAPI(urls_namespace="billing")
+
+# Paystack references are alphanumeric with dashes/underscores; rejecting
+# everything else keeps user input out of the verify URL path.
+REFERENCE_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,100}")
 
 
 def get_user_id(request):
@@ -70,8 +76,17 @@ def verify(request, reference: str):
     if user_id is None:
         return Response({"error": "Authentication required"}, status=401)
 
+    if not REFERENCE_PATTERN.fullmatch(reference):
+        return Response({"error": "Invalid reference"}, status=400)
+
+    user = User.objects.filter(id=user_id).first()
+    if user is None:
+        return Response({"error": "Authentication required"}, status=401)
+
     try:
-        result = services.confirm_payment(reference)
+        result = services.confirm_payment(reference, user)
+    except services.PaymentOwnershipError:
+        return Response({"error": "This payment does not belong to your account"}, status=403)
     except services.PaystackError as error:
         return Response({"error": str(error)}, status=502)
 

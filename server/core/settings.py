@@ -72,7 +72,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    "app.middleware.api_csrf_middleware",
+    "core.middleware.api_csrf_middleware",
     "app.middleware.email_verification_middleware",
 ]
 

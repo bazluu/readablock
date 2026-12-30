@@ -18,6 +18,11 @@ class PaystackError(Exception):
     pass
 
 
+class PaymentOwnershipError(Exception):
+    """The payment being verified does not belong to the requesting user."""
+
+
+
 def is_entitled(user_id) -> bool:
     """
     Using the app requires an active subscription. Superusers and users
@@ -261,15 +266,21 @@ def cancel_subscription(subscription) -> None:
     subscription.save()
 
 
-def confirm_payment(reference: str) -> dict:
+def confirm_payment(reference: str, user) -> dict:
     """
     Verify a charge with Paystack and record the resulting transaction and
-    subscription locally.
+    subscription locally. Raises PaymentOwnershipError when the charge belongs
+    to a different customer, before anything is written.
     """
     data = get_transaction(reference)
 
     if data.get("status") != "success":
         return {"paid": False, "status": data.get("status")}
+
+    customer = data.get("customer") or {}
+    email = customer.get("email") or ""
+    if not email or email.lower() != user.email.lower():
+        raise PaymentOwnershipError()
 
     handle_charge_success(data)
 

@@ -2,6 +2,13 @@ export const baseURL = import.meta.env.PROD
 	? 'https://api.readablock.com'
 	: 'http://127.0.0.1:8000';
 
+// Reads the Django csrftoken cookie; the billing API requires it as the
+// X-CSRFToken header on POST requests.
+export function csrfToken() {
+	const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/);
+	return match ? decodeURIComponent(match[1]) : '';
+}
+
 export const user = $state({ value: null });
 
 export const wordGoal = $state({ value: null });
