@@ -3,6 +3,7 @@ import hmac
 import json
 from datetime import datetime, timezone as dt_timezone
 
+import requests
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.utils import timezone
@@ -11,7 +12,13 @@ from django.utils.dateparse import parse_datetime
 from billing import models
 from core.models import UserMeta
 
+PAYSTACK_API_BASE = "https://api.paystack.co"
+
 VALID_SUBSCRIPTION_STATUSES = {choice for choice, _ in models.Subscription.STATUS_CHOICES}
+
+
+class PaystackError(Exception):
+    pass
 
 
 def is_entitled(user_id) -> bool:
@@ -204,3 +211,133 @@ def handle_charge_success(data: dict) -> None:
             "raw": data,
         },
     )
+
+
+def paystack_headers() -> dict:
+    return {"Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}"}
+
+
+def raise_paystack_error(response: requests.Response) -> None:
+    try:
+        message = response.json().get("message")
+    except ValueError:
+        message = None
+
+    raise PaystackError(message or f"Paystack request failed ({response.status_code})")
+
+
+def initialize_checkout(email: str, plan_code: str, callback_url: str) -> dict:
+    """
+    Start a Paystack checkout for a plan. Returns the transaction data,
+    including the hosted authorization_url the user pays on.
+    """
+    if not settings.PAYSTACK_SECRET_KEY:
+        raise PaystackError("Paystack is not configured")
+
+    try:
+        response = requests.post(
+            f"{PAYSTACK_API_BASE}/transaction/initialize",
+            headers=paystack_headers(),
+            json={"email": email, "plan": plan_code, "callback_url": callback_url},
+            timeout=15,
+        )
+    except requests.RequestException as error:
+        raise PaystackError(f"Could not reach Paystack: {error}") from error
+
+    if not response.ok:
+        raise_paystack_error(response)
+
+    payload = response.json()
+    if not payload.get("status"):
+        raise PaystackError(payload.get("message") or "Paystack rejected the checkout request")
+
+    return payload["data"]
+
+
+def get_transaction(reference: str) -> dict:
+    """
+    Fetch a transaction from Paystack by reference.
+    """
+    try:
+        response = requests.get(
+            f"{PAYSTACK_API_BASE}/transaction/verify/{reference}",
+            headers=paystack_headers(),
+            timeout=15,
+        )
+    except requests.RequestException as error:
+        raise PaystackError(f"Could not reach Paystack: {error}") from error
+
+    if not response.ok:
+        raise_paystack_error(response)
+
+    return response.json().get("data") or {}
+
+
+def get_active_subscription(customer_id, plan_code: str | None = None) -> dict | None:
+    """
+    An active subscription for a customer from the Paystack API, optionally
+    restricted to a plan. Used to recover the subscription row when the
+    subscription.create webhook was never received (e.g. localhost without a
+    tunnel). Takes the numeric customer id, which is what Paystack's
+    subscription list endpoint filters on.
+    """
+    try:
+        response = requests.get(
+            f"{PAYSTACK_API_BASE}/subscription",
+            headers=paystack_headers(),
+            params={"customer": customer_id, "perPage": 10},
+            timeout=15,
+        )
+    except requests.RequestException as error:
+        raise PaystackError(f"Could not reach Paystack: {error}") from error
+
+    if not response.ok:
+        raise_paystack_error(response)
+
+    subscriptions = response.json().get("data") or []
+    for subscription in subscriptions:
+        if subscription.get("status") != "active":
+            continue
+        if plan_code and (subscription.get("plan") or {}).get("plan_code") != plan_code:
+            continue
+
+        return subscription
+
+    return None
+
+
+def confirm_payment(reference: str) -> dict:
+    """
+    Verify a charge with Paystack and apply the same handlers the webhooks
+    use, so the subscription is recorded even when webhooks cannot reach the
+    server.
+    """
+    data = get_transaction(reference)
+
+    if data.get("status") != "success":
+        return {"paid": False, "status": data.get("status")}
+
+    handle_charge_success(data)
+
+    sub = data.get("subscription")
+    code = sub.get("subscription_code") if isinstance(sub, dict) else sub
+
+    if not code or not models.Subscription.objects.filter(subscription_code=code).exists():
+        # Verify responses return plan and customer codes as plain strings,
+        # while webhook payloads wrap them in objects.
+        customer = data.get("customer")
+        customer_id = customer.get("id") if isinstance(customer, dict) else None
+        plan = data.get("plan")
+        plan_code = plan.get("plan_code") if isinstance(plan, dict) else plan
+
+        if customer_id:
+            try:
+                active = get_active_subscription(customer_id, plan_code)
+            except PaystackError as error:
+                print(f"Paystack subscription lookup failed: {error}")
+                active = None
+
+            if active:
+                upsert_subscription(active)
+
+    return {"paid": True, "status": "success"}
