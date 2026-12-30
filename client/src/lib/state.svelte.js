@@ -2,6 +2,45 @@ export const baseURL = import.meta.env.PROD
 	? 'https://api.readablock.com'
 	: 'http://127.0.0.1:8000';
 
+// Reads the Django csrftoken cookie; the billing API requires it as the
+// X-CSRFToken header on POST requests.
+export function csrfToken() {
+	const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/);
+	return match ? decodeURIComponent(match[1]) : '';
+}
+
+function parseMaybeJson(text) {
+	try {
+		return JSON.parse(text);
+	} catch {
+		// Server errors can be plain-text tracebacks rather than JSON.
+		return {};
+	}
+}
+
+// POST with CSRF token attached. If the check fails (cookie missing or
+// stale, e.g. a tab open since before login), refresh the cookie via a
+// cheap GET and retry once before surfacing the error.
+export async function csrfFetch(url, init = {}) {
+	const doFetch = () =>
+		fetch(url, {
+			...init,
+			credentials: 'include',
+			headers: { ...(init.headers || {}), 'X-CSRFToken': csrfToken() }
+		});
+
+	let response = await doFetch();
+	let data = parseMaybeJson(await response.text());
+
+	if (response.status === 403 && data.error === 'CSRF check failed') {
+		await fetch(`${baseURL}/billing/status`, { credentials: 'include' });
+		response = await doFetch();
+		data = parseMaybeJson(await response.text());
+	}
+
+	return { response, data };
+}
+
 export const user = $state({ value: null });
 
 export const wordGoal = $state({ value: null });

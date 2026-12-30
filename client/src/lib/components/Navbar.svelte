@@ -3,7 +3,19 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { baseURL, selectedLanguage, wordGoal } from '$lib/state.svelte.js';
-	import { ChevronDown, LayoutDashboard, Library, Upload, Languages, MessageSquare, LogOut, Goal, User, Menu } from 'lucide-svelte';
+	import {
+		ChevronDown,
+		LayoutDashboard,
+		Library,
+		Upload,
+		Languages,
+		MessageSquare,
+		LogOut,
+		Goal,
+		User,
+		Menu,
+		CreditCard
+	} from 'lucide-svelte';
 	import WordGoalModal from '$lib/components/WordGoalModal.svelte';
 
 	let languages = $state([]);
@@ -208,6 +220,16 @@
 							</button>
 							<button
 								class="w-full flex items-center gap-2 text-left px-4 py-2 btn justify-start"
+								onclick={() => {
+									userDropdownOpen = false;
+									goto('/subscription');
+								}}
+							>
+								<CreditCard class="h-4 w-4" />
+								My subscription
+							</button>
+							<button
+								class="w-full flex items-center gap-2 text-left px-4 py-2 btn justify-start"
 								onclick={logout}
 							>
 								<LogOut class="h-4 w-4" />
@@ -227,8 +249,8 @@
 		>
 			<button
 				onclick={() => navigate('/dashboard')}
-				class="btn inline-flex items-center justify-start gap-2 px-4 py-2 rounded-lg {$page
-					.url.pathname === '/dashboard'
+				class="btn inline-flex items-center justify-start gap-2 px-4 py-2 rounded-lg {$page.url
+					.pathname === '/dashboard'
 					? 'btn-neutral'
 					: ''}"
 			>
@@ -237,8 +259,8 @@
 			</button>
 			<button
 				onclick={() => navigate('/library')}
-				class="btn inline-flex items-center justify-start gap-2 px-4 py-2 rounded-lg {$page
-					.url.pathname === '/library'
+				class="btn inline-flex items-center justify-start gap-2 px-4 py-2 rounded-lg {$page.url
+					.pathname === '/library'
 					? 'btn-neutral'
 					: ''}"
 			>
@@ -247,8 +269,8 @@
 			</button>
 			<button
 				onclick={() => navigate('/upload')}
-				class="btn inline-flex items-center justify-start gap-2 px-4 py-2 rounded-lg {$page
-					.url.pathname === '/upload'
+				class="btn inline-flex items-center justify-start gap-2 px-4 py-2 rounded-lg {$page.url
+					.pathname === '/upload'
 					? 'btn-neutral'
 					: ''}"
 			>
@@ -257,8 +279,8 @@
 			</button>
 			<button
 				onclick={() => navigate('/feedback')}
-				class="btn inline-flex items-center justify-start gap-2 px-4 py-2 rounded-lg {$page
-					.url.pathname === '/feedback'
+				class="btn inline-flex items-center justify-start gap-2 px-4 py-2 rounded-lg {$page.url
+					.pathname === '/feedback'
 					? 'btn-neutral'
 					: ''}"
 			>

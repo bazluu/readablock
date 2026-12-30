@@ -25,6 +25,9 @@ import sentry_sdk
 GOOGLE_TRANSLATE_API_KEY = os.getenv("GOOGLE_TRANSLATE_API_KEY")
 GOOGLE_TTS_API_KEY = os.getenv("GOOGLE_TTS_API_KEY")
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
+# Where Paystack sends the user after checkout. The client reads the
+# ?reference= param there and calls /billing/verify/ to confirm the payment.
+PAYSTACK_CALLBACK_URL = os.getenv("PAYSTACK_CALLBACK_URL")
 MAILERSEND_API_KEY = os.getenv("MAILERSEND_API_KEY")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@readablock.com")
 
@@ -41,6 +44,16 @@ ALLOWED_HOSTS = [
     "api.readablock.com",
     "readablock.com",
     "127.0.0.1",
+    "webhooks.luca.cx",  # local dev tunnel via Pangolin
+]
+
+# The SPA posts to this API from a different origin (Vite dev server in dev,
+# readablock.com in prod pointing at api.readablock.com), so Django's CSRF
+# Origin check must trust the page origins.
+CSRF_TRUSTED_ORIGINS = [
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "https://readablock.com",
 ]
 
 
@@ -69,6 +82,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "core.middleware.api_csrf_middleware",
     "app.middleware.email_verification_middleware",
 ]
 
