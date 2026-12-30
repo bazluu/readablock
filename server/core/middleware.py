@@ -13,6 +13,12 @@ PRE_AUTH_PATHS = {
     "/app/resend-email-pin/",
 }
 
+# Authenticated by HMAC signature instead of session cookie, so no CSRF
+# token applies. Covers the per-category webhook endpoints.
+SIGNATURE_AUTH_PREFIXES = (
+    "/billing/webhook",
+)
+
 
 def api_csrf_middleware(get_response):
     """
@@ -26,7 +32,7 @@ def api_csrf_middleware(get_response):
     def process_view(request, view_func, view_args, view_kwargs):
         if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
             return None
-        if request.path in PRE_AUTH_PATHS:
+        if request.path in PRE_AUTH_PATHS or request.path.startswith(SIGNATURE_AUTH_PREFIXES):
             return None
         error_response = check_csrf(request)
         if error_response:

@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import json
 from datetime import datetime, timezone as dt_timezone
 from urllib.parse import quote
 
@@ -36,6 +39,26 @@ def is_entitled(user_id) -> bool:
         return True
 
     return models.Subscription.objects.filter(user_id=user_id, status="active").exists()
+
+
+def is_valid_signature(raw_body: bytes, signature: str | None) -> bool:
+    """
+    Paystack signs every webhook payload with HMAC-SHA512 using the secret key,
+    sent in the x-paystack-signature header.
+    """
+    secret = settings.PAYSTACK_SECRET_KEY
+    if not secret or not signature:
+        return False
+
+    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha512).hexdigest()
+
+    return hmac.compare_digest(expected, signature)
+
+
+def parse_event(raw_body: bytes) -> tuple[str, dict]:
+    payload = json.loads(raw_body)
+
+    return payload["event"], payload.get("data") or {}
 
 
 def parse_paystack_datetime(value):
@@ -116,6 +139,62 @@ def upsert_subscription(data: dict, status: str | None = None) -> None:
         timezone.now() if status == "cancelled" else subscription.cancelled_at
     )
     subscription.save()
+
+
+def handle_subscription_create(data: dict) -> None:
+    upsert_subscription(data)
+
+
+def handle_subscription_not_renewing(data: dict) -> None:
+    # The customer opted out; the plan model has no "not renewing" state, so the
+    # subscription is treated as inactive from this point.
+    upsert_subscription(data, status="inactive")
+
+
+def handle_subscription_disabled(data: dict) -> None:
+    upsert_subscription(data, status="cancelled")
+
+
+def handle_invoice_update(data: dict) -> None:
+    code = data.get("subscription")
+    if not code:
+        return
+
+    subscription = models.Subscription.objects.filter(subscription_code=code).first()
+    if subscription is None:
+        print(f"Paystack webhook: no subscription for invoice update {data.get('invoice_code')}")
+        return
+
+    # The payload's status can be an invoice status ("success", "failed") rather
+    # than a subscription status, so only apply known subscription statuses.
+    if data.get("status") in VALID_SUBSCRIPTION_STATUSES:
+        subscription.status = data["status"]
+
+    next_payment_at = parse_paystack_datetime(data.get("next_payment_date"))
+    if next_payment_at:
+        subscription.next_payment_at = next_payment_at
+
+    subscription.save()
+
+
+def handle_invoice_payment_failed(data: dict) -> None:
+    """
+    A subscription renewal charge failed (e.g. expired card). Mark the
+    subscription past_due so access reflects reality; a later successful
+    charge recovers it (see handle_charge_success).
+    """
+    code = data.get("subscription")
+    if not code:
+        return
+
+    subscription = models.Subscription.objects.filter(subscription_code=code).first()
+    if subscription is None:
+        print(f"Paystack webhook: no subscription for failed invoice {data.get('invoice_code')}")
+        return
+
+    if subscription.status == "active":
+        subscription.status = "past_due"
+        subscription.save()
 
 
 def handle_charge_success(data: dict) -> None:

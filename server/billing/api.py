@@ -1,7 +1,9 @@
+import json
 import re
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.http import HttpResponse
 
 from ninja import NinjaAPI, Schema
 from ninja.responses import Response
@@ -13,6 +15,45 @@ api = NinjaAPI(urls_namespace="billing")
 # Paystack references are alphanumeric with dashes/underscores; rejecting
 # everything else keeps user input out of the verify URL path.
 REFERENCE_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,100}")
+
+# One endpoint per Paystack event category (see webhook* views below).
+TRANSACTION_EVENT_HANDLERS = {
+    "charge.success": services.handle_charge_success,
+}
+
+SUBSCRIPTION_EVENT_HANDLERS = {
+    "subscription.create": services.handle_subscription_create,
+    # Paystack has used both names for the opt-out event.
+    "subscription.not_renew": services.handle_subscription_not_renewing,
+    "subscription.not_renewing": services.handle_subscription_not_renewing,
+    "subscription.disable": services.handle_subscription_disabled,
+}
+
+INVOICE_EVENT_HANDLERS = {
+    "invoice.update": services.handle_invoice_update,
+    "invoice.payment_failed": services.handle_invoice_payment_failed,
+}
+
+
+def paystack_event_response(request, handlers) -> HttpResponse:
+    # Authenticates via HMAC signature, not session/CSRF (exempted from the
+    # CSRF middleware in core.middleware).
+    if not services.is_valid_signature(request.body, request.headers.get("x-paystack-signature")):
+        return HttpResponse(status=401)
+
+    try:
+        event, data = services.parse_event(request.body)
+    except (KeyError, json.JSONDecodeError):
+        return HttpResponse(status=400)
+
+    handler = handlers.get(event)
+    if handler is None:
+        print(f"Ignoring Paystack event: {event}")
+    else:
+        handler(data)
+
+    # Always acknowledge with 200 so Paystack does not retry the event.
+    return HttpResponse(status=200)
 
 
 def get_user_id(request):
@@ -145,3 +186,18 @@ def cancel(request):
     return Response(
         {"entitled": services.is_entitled(user_id), "subscribed": False}, status=200
     )
+
+
+@api.post("/webhook/transactions")
+def webhook_transactions(request):
+    return paystack_event_response(request, TRANSACTION_EVENT_HANDLERS)
+
+
+@api.post("/webhook/subscriptions")
+def webhook_subscriptions(request):
+    return paystack_event_response(request, SUBSCRIPTION_EVENT_HANDLERS)
+
+
+@api.post("/webhook/invoices")
+def webhook_invoices(request):
+    return paystack_event_response(request, INVOICE_EVENT_HANDLERS)

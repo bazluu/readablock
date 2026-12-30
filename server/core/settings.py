@@ -44,6 +44,7 @@ ALLOWED_HOSTS = [
     "api.readablock.com",
     "readablock.com",
     "127.0.0.1",
+    "webhooks.luca.cx",  # local dev tunnel via Pangolin
 ]
 
 
