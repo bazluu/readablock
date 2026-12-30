@@ -1,4 +1,5 @@
 from datetime import datetime, timezone as dt_timezone
+from urllib.parse import quote
 
 import requests
 from django.conf import settings
@@ -189,7 +190,7 @@ def get_transaction(reference: str) -> dict:
     """
     try:
         response = requests.get(
-            f"{PAYSTACK_API_BASE}/transaction/verify/{reference}",
+            f"{PAYSTACK_API_BASE}/transaction/verify/{quote(reference, safe='')}",
             headers=paystack_headers(),
             timeout=15,
         )
