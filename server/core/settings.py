@@ -56,6 +56,13 @@ CSRF_TRUSTED_ORIGINS = [
     "https://readablock.com",
 ]
 
+# The SPA reads the csrftoken cookie via document.cookie on readablock.com,
+# so in prod it must be shared across the subdomain. Host-scoped in dev,
+# where page (127.0.0.1:5173) and API (127.0.0.1:8000) share a host anyway.
+if not DEBUG:
+    CSRF_COOKIE_DOMAIN = "readablock.com"
+    CSRF_COOKIE_SECURE = True
+
 
 # Application definition
 
